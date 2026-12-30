@@ -1,0 +1,23 @@
+export const STATUS_LABELS: Record<string, string> = {
+  idle: '대기',
+  launching: 'Chrome 실행 중',
+  logging_in: '로그인 중',
+  searching: '열차 조회 중',
+  polling: '좌석 재조회 중',
+  waiting_queue: '접속 대기 중',
+  reserving: '예매 진행 중',
+  reserved: '완료',
+  stopped: '중지됨',
+  error: '오류',
+};
+
+export function statusLabel(state: string): string {
+  return STATUS_LABELS[state] ?? state;
+}
+
+export function formatElapsed(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return minutes > 0 ? `${minutes}분 ${rest}초` : `${rest}초`;
+}
