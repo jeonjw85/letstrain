@@ -63,7 +63,7 @@ export const SEAT_PREF_OPTIONS: { id: SeatPref; label: string }[] = [
 ];
 
 export function toHHMM(input: string, allow2400 = true): string | null {
-  const m = /^(\d{2}):(\d{2})$/.exec(input.trim());
+  const m = /^(\d{2}):?(\d{2})$/.exec(input.trim());
   if (!m) return null;
   const hour = Number(m[1]);
   const minute = Number(m[2]);

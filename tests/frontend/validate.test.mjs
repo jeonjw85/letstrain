@@ -5,6 +5,15 @@ const cond = (over = {}) => ({
   id: 'c1', from: '서울', to: '부산', date: '2026-12-31', timeFrom: '09:00', timeTo: '18:00',
   trainGroups: ['ktx'], seatPref: 'general_first', ...over,
 });
+
+describe('validateForm: 숫자만 입력', () => {
+  it('시각을 1500처럼 숫자만 적어도 1500으로 변환한다', () => {
+    const r = validateForm({ ...form, conditions: [cond({ timeFrom: '0900', timeTo: '1500' }), cond({ id: 'c2', to: '대전' })] }, today);
+    expect(r.ok).toBe(true);
+    expect(r.config.conditions[0].timeFrom).toBe('0900');
+    expect(r.config.conditions[0].timeTo).toBe('1500');
+  });
+});
 const form = {
   loginId: 'hong@example.com', password: 'pw', passengers: '1', intervalSec: '10', maxMinutes: '120',
   dryRun: false, conditions: [cond(), cond({ id: 'c2', to: '대전' })],
