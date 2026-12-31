@@ -36,14 +36,27 @@ async fn main() {
     let shutdown_state = state.clone();
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
-            let handle = {
-                let mut inner = shutdown_state.lock();
-                inner.snapshot.finish_stopped();
-                inner.worker.take()
+            let handles = {
+                let mut st = shutdown_state.lock();
+                let mut handles = Vec::new();
+                for job in st.jobs.iter_mut() {
+                    job.snapshot.finish_stopped();
+                    if let Some(handle) = job.worker.take() {
+                        handles.push(handle);
+                    }
+                }
+                handles
             };
-            if let Some(handle) = handle {
-                let _ = tokio::task::spawn_blocking(move || terminate_worker(handle, 5000)).await;
-            }
+            let threads: Vec<_> = handles
+                .into_iter()
+                .map(|handle| std::thread::spawn(move || terminate_worker(handle, 5000)))
+                .collect();
+            let _ = tokio::task::spawn_blocking(move || {
+                for thread in threads {
+                    let _ = thread.join();
+                }
+            })
+            .await;
             std::process::exit(0);
         }
     });

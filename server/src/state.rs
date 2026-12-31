@@ -8,39 +8,93 @@ use crate::config::{ConditionConfig, StartConfig};
 use crate::worker::WorkerHandle;
 use crate::worker_event::WorkerEvent;
 
-pub struct AppInner {
-    pub snapshot: Snapshot,
+pub const MAX_JOBS: usize = 10;
+
+pub struct Job {
+    pub id: String,
+    pub config: StartConfig,
+    pub snapshot: JobSnapshot,
     pub worker: Option<WorkerHandle>,
     pub log_file: Option<PathBuf>,
-    pub job_seq: u64,
     pub worker_gen: u64,
+    pub job_seq: u64,
+}
+
+pub struct JobsState {
+    pub jobs: Vec<Job>,
+    pub next_seq: u64,
+}
+
+impl Default for JobsState {
+    fn default() -> Self {
+        Self { jobs: Vec::new(), next_seq: 0 }
+    }
+}
+
+impl JobsState {
+    pub fn create_job(&mut self, cfg: StartConfig) -> Result<JobSnapshot, String> {
+        if self.jobs.len() >= MAX_JOBS {
+            return Err(format!("작업은 최대 {MAX_JOBS}개까지 추가할 수 있습니다."));
+        }
+        self.next_seq += 1;
+        let id = format!("j{}", self.next_seq);
+        let mut snapshot = JobSnapshot::new_idle(&cfg);
+        snapshot.id = id.clone();
+        self.jobs.push(Job {
+            id,
+            config: cfg,
+            snapshot: snapshot.clone(),
+            worker: None,
+            log_file: None,
+            worker_gen: 0,
+            job_seq: 0,
+        });
+        Ok(snapshot)
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Job> {
+        self.jobs.iter().find(|job| job.id == id)
+    }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut Job> {
+        self.jobs.iter_mut().find(|job| job.id == id)
+    }
+
+    pub fn remove(&mut self, id: &str) -> Option<Job> {
+        let index = self.jobs.iter().position(|job| job.id == id)?;
+        Some(self.jobs.remove(index))
+    }
+
+    pub fn snapshots(&self) -> Vec<JobSnapshot> {
+        self.jobs.iter().map(|job| job.snapshot.clone()).collect()
+    }
 }
 
 pub struct AppState {
-    pub inner: Mutex<AppInner>,
-    pub events: broadcast::Sender<WorkerEvent>,
+    pub inner: Mutex<JobsState>,
+    pub events: broadcast::Sender<ServerEvent>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         let (events, _) = broadcast::channel(256);
-        Self {
-            inner: Mutex::new(AppInner {
-                snapshot: Snapshot::idle(),
-                worker: None,
-                log_file: None,
-                job_seq: 0,
-                worker_gen: 0,
-            }),
-            events,
-        }
+        Self { inner: Mutex::new(JobsState::default()), events }
     }
 }
 
 impl AppState {
-    pub fn lock(&self) -> MutexGuard<'_, AppInner> {
+    pub fn lock(&self) -> MutexGuard<'_, JobsState> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+// SSE로 나가는 메시지. 작업 스냅샷 전체를 보내 프론트가 그대로 그리게 한다.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ServerEvent {
+    Job { job: JobSnapshot },
+    JobRemoved { job_id: String },
+    Snapshot { jobs: Vec<JobSnapshot> },
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -117,7 +171,8 @@ impl From<&StartConfig> for ConfigSummary {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Snapshot {
+pub struct JobSnapshot {
+    pub id: String,
     pub state: String,
     pub detail: Option<String>,
     pub running: bool,
@@ -127,22 +182,31 @@ pub struct Snapshot {
     pub config_summary: Option<ConfigSummary>,
 }
 
-impl Default for Snapshot {
-    fn default() -> Self {
-        Self::idle()
-    }
+fn pending_conditions(cfg: &StartConfig) -> Vec<ConditionSnapshot> {
+    cfg.conditions
+        .iter()
+        .map(|cond| ConditionSnapshot {
+            id: cond.id.trim().to_string(),
+            summary: ConditionSummary::from(cond),
+            state: "pending".into(),
+            detail: None,
+            result: None,
+            error: None,
+        })
+        .collect()
 }
 
-impl Snapshot {
-    pub fn idle() -> Self {
+impl JobSnapshot {
+    pub fn new_idle(cfg: &StartConfig) -> Self {
         Self {
+            id: String::new(),
             state: "idle".into(),
             detail: None,
             running: false,
             logs: Vec::new(),
-            conditions: Vec::new(),
+            conditions: pending_conditions(cfg),
             error: None,
-            config_summary: None,
+            config_summary: Some(ConfigSummary::from(cfg)),
         }
     }
 
@@ -152,18 +216,7 @@ impl Snapshot {
         self.running = true;
         self.logs.clear();
         self.error = None;
-        self.conditions = cfg
-            .conditions
-            .iter()
-            .map(|cond| ConditionSnapshot {
-                id: cond.id.trim().to_string(),
-                summary: ConditionSummary::from(cond),
-                state: "pending".into(),
-                detail: None,
-                result: None,
-                error: None,
-            })
-            .collect();
+        self.conditions = pending_conditions(cfg);
         self.config_summary = Some(ConfigSummary::from(cfg));
     }
 
@@ -246,14 +299,65 @@ mod tests {
     }
 
     #[test]
+    fn jobs_state_creates_sequential_ids() {
+        let mut st = JobsState::default();
+        let j1 = st.create_job(cfg()).unwrap();
+        let j2 = st.create_job(cfg()).unwrap();
+        assert_eq!(j1.id, "j1");
+        assert_eq!(j2.id, "j2");
+        assert_eq!(st.jobs.len(), 2);
+        assert_eq!(j1.state, "idle");
+        assert!(!j1.running);
+        assert_eq!(j1.conditions.len(), 2);
+        assert!(j1.conditions.iter().all(|c| c.state == "pending"));
+        assert!(j1.config_summary.is_some());
+    }
+
+    #[test]
+    fn jobs_state_limits_total_jobs() {
+        let mut st = JobsState::default();
+        for _ in 0..MAX_JOBS {
+            st.create_job(cfg()).unwrap();
+        }
+        let err = st.create_job(cfg()).unwrap_err();
+        assert!(err.contains("최대"), "{err}");
+        assert_eq!(st.jobs.len(), MAX_JOBS);
+    }
+
+    #[test]
+    fn jobs_state_remove_and_find() {
+        let mut st = JobsState::default();
+        st.create_job(cfg()).unwrap();
+        assert!(st.find("j1").is_some());
+        assert!(st.find("j9").is_none());
+        let removed = st.remove("j1").unwrap();
+        assert_eq!(removed.id, "j1");
+        assert!(st.find("j1").is_none());
+        assert!(st.remove("j1").is_none());
+        assert_eq!(st.create_job(cfg()).unwrap().id, "j2");
+    }
+
+    #[test]
+    fn server_event_serialization_shapes() {
+        let job = JobSnapshot::new_idle(&cfg());
+        let s = serde_json::to_string(&ServerEvent::Job { job: job.clone() }).unwrap();
+        assert!(s.starts_with("{\"type\":\"job\",\"job\":{"), "{s}");
+        let s2 = serde_json::to_string(&ServerEvent::JobRemoved { job_id: "j1".into() }).unwrap();
+        assert_eq!(s2, "{\"type\":\"job-removed\",\"jobId\":\"j1\"}");
+        let s3 = serde_json::to_string(&ServerEvent::Snapshot { jobs: vec![job] }).unwrap();
+        assert!(s3.starts_with("{\"type\":\"snapshot\",\"jobs\":["), "{s3}");
+    }
+
+    #[test]
     fn begin_initializes_conditions_pending() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
+        s.id = "j1".into();
         s.logs.push(LogEntry { time: "t".into(), level: "info".into(), message: "old".into() });
         s.begin(&cfg());
+        assert_eq!(s.id, "j1");
         assert_eq!(s.state, "launching");
         assert!(s.running);
         assert!(s.logs.is_empty());
-        assert!(s.result_none());
         assert!(s.error.is_none());
         let ids: Vec<_> = s.conditions.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, vec!["c1", "c2"]);
@@ -266,7 +370,7 @@ mod tests {
 
     #[test]
     fn summary_and_snapshot_never_contain_credentials() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
         s.begin(&cfg());
         let json = serde_json::to_string(&s.config_summary).unwrap();
         assert!(!json.contains("password"));
@@ -282,7 +386,7 @@ mod tests {
 
     #[test]
     fn condition_event_updates_only_matching_condition() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
         s.begin(&cfg());
         s.apply(WorkerEvent::Condition { condition_id: "c2".into(), state: "polling".into(), detail: Some("재조회".into()) });
         assert_eq!(s.conditions[0].state, "pending");
@@ -296,7 +400,7 @@ mod tests {
 
     #[test]
     fn result_event_sets_only_matching_condition_result() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
         s.begin(&cfg());
         s.apply(WorkerEvent::Result { condition_id: "c1".into(), reservation: serde_json::json!({"reservationNo":"111"}) });
         assert_eq!(s.conditions[0].result.as_ref().unwrap()["reservationNo"], "111");
@@ -309,12 +413,12 @@ mod tests {
     #[test]
     fn running_states_set_running_true_others_false() {
         for st in ["launching", "logging_in", "searching", "waiting_queue", "running"] {
-            let mut s = Snapshot::idle();
+            let mut s = JobSnapshot::new_idle(&cfg());
             s.apply(WorkerEvent::State { state: st.into(), detail: None });
             assert!(s.running, "state {st} should be running");
         }
         for st in ["completed", "stopped", "error"] {
-            let mut s = Snapshot::idle();
+            let mut s = JobSnapshot::new_idle(&cfg());
             s.begin(&cfg());
             s.apply(WorkerEvent::State { state: st.into(), detail: None });
             assert!(!s.running, "state {st} should not be running");
@@ -324,7 +428,7 @@ mod tests {
 
     #[test]
     fn logs_are_capped_at_500() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
         for i in 0..510 {
             s.apply(WorkerEvent::Log { level: "info".into(), message: format!("m{i}") });
         }
@@ -335,14 +439,14 @@ mod tests {
 
     #[test]
     fn global_error_event_sets_error() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
         s.apply(WorkerEvent::Error { code: "TIMEOUT".into(), message: "시간 초과".into() });
         assert_eq!(s.error.as_ref().unwrap().code, "TIMEOUT");
     }
 
     #[test]
     fn fail_sets_error_and_stops_running() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
         s.begin(&cfg());
         s.fail("WORKER_EXITED", "워커가 종료되었습니다");
         assert_eq!(s.state, "error");
@@ -353,17 +457,10 @@ mod tests {
 
     #[test]
     fn finish_stopped_sets_terminal_state() {
-        let mut s = Snapshot::idle();
+        let mut s = JobSnapshot::new_idle(&cfg());
         s.begin(&cfg());
         s.finish_stopped();
         assert_eq!(s.state, "stopped");
         assert!(!s.running);
-    }
-}
-
-impl Snapshot {
-    #[cfg(test)]
-    fn result_none(&self) -> bool {
-        self.conditions.iter().all(|c| c.result.is_none())
     }
 }

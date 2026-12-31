@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
 
-use crate::state::AppState;
-use crate::worker_event::{parse_worker_line, WorkerEvent};
+use crate::state::{AppState, ServerEvent};
+use crate::worker_event::parse_worker_line;
 
 pub struct WorkerHandle {
     pub child: Child,
@@ -95,7 +95,16 @@ pub fn terminate_worker(mut handle: WorkerHandle, grace_ms: u64) {
     }
 }
 
-pub fn spawn_worker(state: Arc<AppState>, node: &Path, script: &Path, worker_gen: u64) -> Result<WorkerHandle, String> {
+// 작업마다 워커 프로세스를 하나 띄운다. 리더 스레드는 이벤트를 해당 작업 스냅샷에 반영하고
+// 같은 잠금 안에서 SSE로 broadcast한다.
+pub fn spawn_worker(
+    state: Arc<AppState>,
+    job_id: String,
+    log_file: PathBuf,
+    node: &Path,
+    script: &Path,
+    worker_gen: u64,
+) -> Result<WorkerHandle, String> {
     let mut child = Command::new(node)
         .arg(script)
         .stdin(Stdio::piped())
@@ -108,6 +117,8 @@ pub fn spawn_worker(state: Arc<AppState>, node: &Path, script: &Path, worker_gen
     let stderr = child.stderr.take().ok_or_else(|| "워커 stderr를 열지 못했습니다.".to_string())?;
 
     let state_out = state.clone();
+    let log_out = log_file.clone();
+    let job_out = job_id.clone();
     std::thread::spawn(move || {
         let reader = BufReader::new(stdout);
         for line in reader.lines().map_while(Result::ok) {
@@ -117,65 +128,40 @@ pub fn spawn_worker(state: Arc<AppState>, node: &Path, script: &Path, worker_gen
             }
             match parse_worker_line(trimmed) {
                 Ok(ev) => {
-                    // 스냅샷 반영과 브로드캐스트를 같은 잠금 안에서 처리해 SSE 구독/스냅샷과의 순서를 보장한다.
-                    let mut inner = state_out.lock();
-                    if inner.worker_gen != worker_gen {
+                    let mut st = state_out.lock();
+                    let Some(job) = st.find_mut(&job_out) else { return; };
+                    if job.worker_gen != worker_gen {
                         return;
                     }
-                    inner.snapshot.apply(ev.clone());
-                    if let Some(log_file) = inner.log_file.clone() {
-                        crate::logging::append_line(&log_file, &format!("[worker] {trimmed}"));
-                    }
-                    let _ = state_out.events.send(ev);
+                    job.snapshot.apply(ev);
+                    crate::logging::append_line(&log_out, &format!("[worker:{job_out}] {trimmed}"));
+                    let _ = state_out.events.send(ServerEvent::Job { job: job.snapshot.clone() });
                 }
                 Err(_) => {
-                    let inner = state_out.lock();
-                    if let Some(log_file) = inner.log_file.clone() {
-                        crate::logging::append_line(&log_file, &format!("[worker:raw] {trimmed}"));
-                    }
+                    crate::logging::append_line(&log_out, &format!("[worker:{job_out}:raw] {trimmed}"));
                 }
             }
         }
-        let crash = {
-            let mut inner = state_out.lock();
-            if inner.worker_gen == worker_gen {
-                inner.worker = None;
-                if inner.snapshot.running {
-                    let ev = WorkerEvent::Error {
-                        code: "WORKER_EXITED".to_string(),
-                        message: "워커 프로세스가 예기치 않게 종료되었습니다.".to_string(),
-                    };
-                    let st = WorkerEvent::State {
-                        state: "error".to_string(),
-                        detail: Some("워커 프로세스가 종료되었습니다.".to_string()),
-                    };
-                    inner.snapshot.apply(ev.clone());
-                    inner.snapshot.apply(st.clone());
-                    Some((ev, st))
-                } else {
-                    None
+        // EOF: 워커 프로세스 종료. 같은 작업/세대이고 아직 실행 중이면 크래시로 마감한다.
+        let mut st = state_out.lock();
+        if let Some(job) = st.find_mut(&job_out) {
+            if job.worker_gen == worker_gen {
+                job.worker = None;
+                if job.snapshot.running {
+                    job.snapshot.fail("WORKER_EXITED", "워커 프로세스가 예기치 않게 종료되었습니다.");
+                    let _ = state_out.events.send(ServerEvent::Job { job: job.snapshot.clone() });
                 }
-            } else {
-                None
             }
-        };
-        if let Some((ev, st)) = crash {
-            let _ = state_out.events.send(ev);
-            let _ = state_out.events.send(st);
         }
     });
 
-    let state_err = state.clone();
     std::thread::spawn(move || {
         let reader = BufReader::new(stderr);
         for line in reader.lines().map_while(Result::ok) {
             if line.trim().is_empty() {
                 continue;
             }
-            let inner = state_err.lock();
-            if let Some(log_file) = inner.log_file.clone() {
-                crate::logging::append_line(&log_file, &format!("[worker:stderr] {line}"));
-            }
+            crate::logging::append_line(&log_file, &format!("[worker:stderr] {line}"));
         }
     });
 
