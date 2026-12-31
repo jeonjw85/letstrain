@@ -28,6 +28,26 @@ export function mapError(err) {
   return { code: 'UNEXPECTED_STATE', message };
 }
 
+// 여러 조건이 동시에 NetFunnel 대기열에 들어가도, 모두 풀렸을 때만 한 번 재개하기 위한 추적기.
+export function createWaitingTracker({ onStart, onIdle }) {
+  const waiting = new Set();
+  return {
+    start(key) {
+      const before = waiting.size;
+      waiting.add(key);
+      if (before === 0) onStart();
+    },
+    end(key) {
+      if (waiting.delete(key) && waiting.size === 0) onIdle();
+    },
+    size: () => waiting.size,
+  };
+}
+
+function formatTrainLine(t) {
+  return `${t.trainName} ${t.trainNo} ${t.departTime}→${t.arriveTime} 일반실:${t.generalAvailable ? 'O' : 'X'} 특실:${t.specialAvailable ? 'O' : 'X'}`;
+}
+
 // 예약에 성공한 조건이 있는 작업이 결제를 위해 열어 둔 Chrome. 다음 작업 시작 또는 서버/워커 종료 시 정리한다.
 let leftoverBrowser = null;
 // 진행 중 작업이 사용 중인 Chrome. 워커가 정상 종료하지 못하고 끝날 때 강제 정리용.
@@ -87,14 +107,22 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
     if (state !== 'waiting_queue') currentPhase = state;
     emit(eventState(state, detail));
   };
-  const onWaiting = () => emit(eventState('waiting_queue'));
-  const onResumed = () => emit(eventState(currentPhase));
+  const waitingTracker = createWaitingTracker({
+    onStart: () => emit(eventState('waiting_queue')),
+    onIdle: () => emit(eventState(currentPhase)),
+  });
+  // 대기열에 들어간 탭(키)마다 start/end를 호출한다. 모든 대기가 끝나야 전체 상태를 재개한다.
+  const waitingHooks = (key) => ({
+    onWaiting: () => waitingTracker.start(key),
+    onResumed: () => waitingTracker.end(key),
+  });
   const conditionStates = new Map();
   const emitCondition = (id, state, detail) => {
     conditionStates.set(id, state);
     emit(eventCondition(id, state, detail));
   };
   let browser = null;
+  let diagnosticTab = null;
   let reservedCount = 0;
   const clearActive = () => {
     if (activeBrowser === browser) activeBrowser = null;
@@ -109,7 +137,8 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
 
     enter('logging_in');
     await login(page, {
-      loginId: config.loginId, password: config.password, stopSignal, log, onWaiting, onResumed,
+      loginId: config.loginId, password: config.password, stopSignal, log,
+      ...waitingHooks('login'),
     });
     throwIfStopped(stopSignal);
 
@@ -125,11 +154,12 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
       const plog = (level, message) => log(level, `[조건 ${index + 1}] ${message}`);
       emitCondition(cond.id, 'searching', '초기 검색 중');
       const tab = index === 0 ? page : await context.newPage();
+      diagnosticTab = tab;
       try {
         const trains = await searchTrains(
           tab,
           { from: cond.from, to: cond.to, date: cond.date, timeFrom: cond.timeFrom, passengers: config.passengers },
-          { stopSignal, log: plog, onWaiting, onResumed }
+          { stopSignal, log: plog, ...waitingHooks(`search:${cond.id}`) }
         );
         entry.tab = tab;
         entry.initialSelection = selectTrain(trains, {
@@ -137,6 +167,11 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
         });
         if (config.dryRun) {
           plog('info', `조회만 테스트: 열차 ${trains.length}개, 조건에 맞는 좌석 ${entry.initialSelection ? '있음' : '없음'}`);
+          for (const t of trains) plog('info', `  ${formatTrainLine(t)}`);
+          if (entry.initialSelection) {
+            const sel = entry.initialSelection;
+            plog('info', `  예매 대상 예시: ${sel.train.trainName} ${sel.train.trainNo} ${sel.train.departTime} ${sel.seatClass}`);
+          }
         }
       } catch (err) {
         const friendly = asFriendlyBrowserError(err);
@@ -149,6 +184,7 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
           throw friendly;
         }
         entry.errored = true;
+        if (index > 0) await tab.close().catch(() => {});
         emitCondition(cond.id, 'error', friendly?.message || String(friendly));
         plog('error', `초기 검색 오류: ${friendly?.message || String(friendly)}`);
       }
@@ -185,6 +221,7 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
           timeFrom: cond.timeFrom, timeTo: cond.timeTo, trainGroups: cond.trainGroups, seatPref: cond.seatPref,
         };
         if (!entry.initialSelection) emitCondition(cond.id, 'polling', '재조회 중');
+        const condWaitingKey = `cond:${cond.id}`;
         return pollForSeat({
           initialSelection: entry.initialSelection,
           deadline,
@@ -195,13 +232,14 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
             try {
               await tab.reload({ waitUntil: 'domcontentloaded' });
               await closeStartPopups(tab);
-              await waitForNetfunnel(tab, { onWaiting, onResumed, stopSignal: signal });
+              await waitForNetfunnel(tab, { ...waitingHooks(condWaitingKey), stopSignal: signal });
               if (signal.aborted) throw new StoppedError();
               emitCondition(cond.id, 'polling', '재조회 중');
-              await waitForSearchOutcome(tab, { stopSignal: signal, log: plog, onWaiting, onResumed });
+              await waitForSearchOutcome(tab, { stopSignal: signal, log: plog, ...waitingHooks(condWaitingKey) });
               const trains = await extractTrains(tab);
               return selectTrain(trains, criteria);
             } catch (err) {
+              diagnosticTab = tab;
               throw asFriendlyBrowserError(err);
             }
           },
@@ -211,10 +249,10 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
               return await reserveSeat(tab, selected, {
                 stopSignal: signal,
                 log: plog,
-                onWaiting,
-                onResumed: () => emitCondition(cond.id, 'reserving'),
+                ...waitingHooks(condWaitingKey),
               });
             } catch (err) {
+              diagnosticTab = tab;
               throw asFriendlyBrowserError(err);
             }
           },
@@ -228,7 +266,7 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
     if (groupResult.fatal) {
       const mapped = mapError(groupResult.fatal);
       if (mapped.code === 'UNEXPECTED_STATE' && browser) {
-        await saveDiagnostics(browser.page, diagnosticsDir, log);
+        await saveDiagnostics(diagnosticTab ?? browser.page, diagnosticsDir, log);
       }
       await settleBrowser(browser, keepBrowser);
       clearActive();
@@ -252,7 +290,7 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
     const mapped = mapError(err);
     if (browser) {
       if (mapped.code === 'UNEXPECTED_STATE') {
-        await saveDiagnostics(browser.page, diagnosticsDir, log);
+        await saveDiagnostics(diagnosticTab ?? browser.page, diagnosticsDir, log);
       }
       await settleBrowser(browser, reservedCount > 0);
       clearActive();

@@ -46,7 +46,7 @@ export function normalizeCondition(raw) {
   const seatPref = str(raw.seatPref);
 
   if (!id) throw new ConfigError('조건 id가 비어 있습니다.');
-  if (id.length > 32) throw new ConfigError('조건 id는 32자 이하여야 합니다.');
+  if ([...id].length > 32) throw new ConfigError('조건 id는 32자 이하여야 합니다.');
   if (!from || !to) throw new ConfigError('출발역과 도착역을 입력하세요.');
   if (from === to) throw new ConfigError('출발역과 도착역이 같습니다.');
   if (!isValidCalendarDate(date)) throw new ConfigError('날짜가 올바르지 않습니다.');

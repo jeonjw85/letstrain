@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapError } from '../../worker/job.mjs';
+import { mapError, createWaitingTracker } from '../../worker/job.mjs';
 import { AutoBlockedError, LoginFailedError, SeatSoldOutError, TimeoutError } from '../../worker/errors.mjs';
 
 describe('mapError', () => {
@@ -16,5 +16,23 @@ describe('mapError', () => {
   });
   it('알 수 없는 오류는 UNEXPECTED_STATE', () => {
     expect(mapError(new Error('boom'))).toEqual({ code: 'UNEXPECTED_STATE', message: 'boom' });
+  });
+});
+
+describe('createWaitingTracker', () => {
+  it('여러 키가 겹쳐 대기하면 모두 끝나야 한 번만 재개한다', () => {
+    const events = [];
+    const tracker = createWaitingTracker({
+      onStart: () => events.push('start'),
+      onIdle: () => events.push('idle'),
+    });
+    tracker.start('a');
+    tracker.start('b');
+    tracker.end('a');
+    expect(events).toEqual(['start']);
+    tracker.end('b');
+    expect(events).toEqual(['start', 'idle']);
+    tracker.start('a');
+    expect(events).toEqual(['start', 'idle', 'start']);
   });
 });

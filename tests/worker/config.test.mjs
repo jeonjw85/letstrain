@@ -46,6 +46,11 @@ describe('normalizeConfig (다중 조건)', () => {
     ['최대 시간 0', { maxMinutes: 0 }],
     ['빈 아이디', { loginId: '  ' }],
   ])('%s → INVALID_CONFIG', (_label, patch) => expectConfigError(patch));
+  it('조건 id 길이는 유니코드 코드포인트로 센다', () => {
+    const ok = normalizeConfig({ ...validConfig, conditions: [cond({ id: '😀'.repeat(17) })] });
+    expect(ok.conditions[0].id).toBe('😀'.repeat(17));
+    expectConfigError({ conditions: [cond({ id: '😀'.repeat(33) })] });
+  });
   it.each([
     ['출발=도착', { to: '서울' }],
     ['잘못된 날짜', { date: '2026-02-30' }],

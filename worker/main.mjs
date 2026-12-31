@@ -1,5 +1,5 @@
 import readline from 'node:readline';
-import { parseCommand, encodeEvent, eventError } from './protocol.mjs';
+import { parseCommand, encodeEvent, eventError, eventState } from './protocol.mjs';
 import { createSession } from './session.mjs';
 import { runJob, closeLeftoverBrowser, forceCloseActiveBrowser } from './job.mjs';
 
@@ -16,6 +16,7 @@ rl.on('line', (line) => {
     cmd = parseCommand(trimmed);
   } catch (err) {
     write(eventError('INVALID_CONFIG', err.message));
+    write(eventState('error', err.message));
     return;
   }
   session.handleCommand(cmd).catch((err) => process.stderr.write(`worker error: ${err?.message || err}\n`));
