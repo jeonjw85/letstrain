@@ -55,7 +55,8 @@ export interface ConditionSnapshot {
   error: ErrorInfo | null;
 }
 
-export interface Snapshot {
+export interface JobSnapshot {
+  id: string;
   state: string;
   detail: string | null;
   running: boolean;
@@ -65,14 +66,10 @@ export interface Snapshot {
   configSummary: ConfigSummary | null;
 }
 
-export type WorkerEvent =
-  | { type: 'state'; state: string; detail?: string }
-  | { type: 'condition'; conditionId: string; state: string; detail?: string }
-  | { type: 'log'; level: string; message: string }
-  | { type: 'result'; conditionId: string; reservation: Reservation }
-  | { type: 'error'; code: string; message: string };
-
-export type ServerEvent = WorkerEvent | { type: 'snapshot'; snapshot: Snapshot };
+export type ServerEvent =
+  | { type: 'snapshot'; jobs: JobSnapshot[] }
+  | { type: 'job'; job: JobSnapshot }
+  | { type: 'job-removed'; jobId: string };
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -97,20 +94,56 @@ export function getStations(): Promise<Station[]> {
   return requestJson<Station[]>('/api/stations');
 }
 
-export function getStatus(): Promise<Snapshot> {
-  return requestJson<Snapshot>('/api/status');
+export interface Credentials {
+  loginId: string;
+  password: string;
 }
 
-export async function startJob(config: StartConfig): Promise<void> {
-  await requestJson('/api/start', {
+export async function getCredentials(): Promise<Credentials[]> {
+  const data = await requestJson<{ credentials: Credentials[] }>('/api/credentials');
+  return data.credentials ?? [];
+}
+
+export async function saveCredentials(credentials: Credentials): Promise<Credentials[]> {
+  const data = await requestJson<{ credentials: Credentials[] }>('/api/credentials', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(credentials),
+  });
+  return data.credentials ?? [];
+}
+
+export async function deleteCredentials(loginId: string): Promise<Credentials[]> {
+  const data = await requestJson<{ credentials: Credentials[] }>(`/api/credentials/${encodeURIComponent(loginId)}`, {
+    method: 'DELETE',
+  });
+  return data.credentials ?? [];
+}
+
+export async function getJobs(): Promise<JobSnapshot[]> {
+  const data = await requestJson<{ jobs: JobSnapshot[] }>('/api/status');
+  return data.jobs ?? [];
+}
+
+export async function createJob(config: StartConfig): Promise<JobSnapshot> {
+  const data = await requestJson<{ job: JobSnapshot }>('/api/jobs', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(config),
   });
+  return data.job;
 }
 
-export async function stopJob(): Promise<void> {
-  await requestJson('/api/stop', { method: 'POST' });
+export async function startJob(jobId: string): Promise<void> {
+  await requestJson(`/api/jobs/${encodeURIComponent(jobId)}/start`, { method: 'POST' });
+}
+
+export async function stopJob(jobId: string): Promise<void> {
+  await requestJson(`/api/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
+}
+
+export async function deleteJob(jobId: string): Promise<void> {
+  await requestJson(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
 }
 
 export function subscribeEvents(onEvent: (event: ServerEvent) => void): EventSource {

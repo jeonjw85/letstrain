@@ -1,13 +1,12 @@
 import './styles.css';
 import {
-  getStations, getStatus, startJob, stopJob, subscribeEvents,
-  type ConditionSnapshot, type ConditionSummary, type LogEntry, type Reservation,
-  type ServerEvent, type Snapshot,
+  createJob, deleteCredentials, deleteJob, getCredentials, getJobs, getStations, saveCredentials, startJob, stopJob, subscribeEvents,
+  type ConditionSnapshot, type ConditionSummary, type Credentials, type JobSnapshot, type Reservation, type ServerEvent,
 } from './api';
 import { conditionStatusLabel, formatElapsed, statusLabel } from './format';
 import {
   MAX_CONDITIONS, SEAT_PREF_OPTIONS, TRAIN_GROUP_OPTIONS, validateForm,
-  type ConditionFormValues, type FormValues, type SeatPref, type StartConfig,
+  type ConditionFormValues, type FormValues, type SeatPref,
 } from './validate';
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
@@ -21,41 +20,20 @@ const maxMinutesEl = input('maxMinutes');
 const dryRunEl = input('dryRun');
 const conditionsEl = $('conditions');
 const addConditionBtn = input('addConditionBtn');
-const startBtn = input('startBtn');
-const stopBtn = input('stopBtn');
+const addJobBtn = input('addJobBtn');
+const saveCredentialsBtn = input('saveCredentialsBtn');
+const saveCredentialsMsg = $('saveCredentialsMsg');
+const savedCredentialsEl = $('savedCredentials');
 const formErrorsEl = $('formErrors');
-const statusBadgeEl = $('statusBadge');
-const elapsedEl = $('elapsed');
-const statusDetailEl = $('statusDetail');
-const errorBannerEl = $('errorBanner');
-const conditionStatusListEl = $('conditionStatusList');
-const logListEl = $('logList');
 const stationsEl = $('stations');
-
-const ACTIVE_STATES = ['launching', 'logging_in', 'searching', 'waiting_queue', 'running'];
-const MAX_LOGS = 500;
-
-interface ConditionCard {
-  id: string;
-  el: HTMLElement;
-  removeBtn: HTMLButtonElement;
-}
-
-const conditionCards: ConditionCard[] = [];
-let nextConditionSeq = 1;
-let startedAt: number | null = null;
-let timerId: number | null = null;
+const jobListEl = $('jobList');
+const jobListEmptyEl = $('jobListEmpty');
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
 function todayISO(): string {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function nowTime(): string {
-  const d = new Date();
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 function formatHHMM(t: string): string {
@@ -66,7 +44,20 @@ function formatSummary(c: ConditionSummary): string {
   return `${c.from}에서 ${c.to} / ${c.date} ${formatHHMM(c.timeFrom)}~${formatHHMM(c.timeTo)}`;
 }
 
-// ---------- 조건 카드 ----------
+function jobNumber(id: string): string {
+  return id.startsWith('j') ? id.slice(1) : id;
+}
+
+// ---------- 새 작업 폼: 조건 카드 ----------
+
+interface ConditionCard {
+  id: string;
+  el: HTMLElement;
+  removeBtn: HTMLButtonElement;
+}
+
+const conditionCards: ConditionCard[] = [];
+let nextConditionSeq = 1;
 
 function createConditionCard(): void {
   if (conditionCards.length >= MAX_CONDITIONS) return;
@@ -172,6 +163,12 @@ function removeConditionCard(card: ConditionCard): void {
   clearFormErrors();
 }
 
+function resetConditionCards(): void {
+  for (const card of conditionCards) card.el.remove();
+  conditionCards.length = 0;
+  createConditionCard();
+}
+
 function collectCondition(card: ConditionCard): ConditionFormValues {
   const field = (name: string) => card.el.querySelector<HTMLInputElement>(`[data-field="${name}"]`)!;
   const trainGroups = [...card.el.querySelectorAll<HTMLInputElement>('input[data-train-group]:checked')].map((el) => el.value);
@@ -221,83 +218,33 @@ function showFormErrors(errors: Record<string, string>): void {
   formErrorsEl.textContent = '입력값을 확인해 주세요.';
 }
 
-// ---------- 진행/결과 표시 ----------
+// ---------- 작업 목록 ----------
 
-function setBadge(state: string, detail = ''): void {
-  statusBadgeEl.textContent = statusLabel(state);
-  statusBadgeEl.className = `badge badge-${state}`;
-  statusDetailEl.textContent = detail;
+let jobs: JobSnapshot[] = [];
+const jobCards = new Map<string, HTMLElement>();
+const jobExpanded = new Map<string, boolean>();
+const jobStartedAt = new Map<string, number>();
+const jobFinishedElapsed = new Map<string, number>();
+
+function elapsedText(id: string, running: boolean): string {
+  const started = jobStartedAt.get(id);
+  if (running && started !== undefined) return formatElapsed((Date.now() - started) / 1000);
+  const finished = jobFinishedElapsed.get(id);
+  return finished !== undefined ? formatElapsed(finished) : '0초';
 }
 
-function stopTimer(): void {
-  if (timerId !== null) {
-    window.clearInterval(timerId);
-    timerId = null;
-  }
+function formatJobSummary(job: JobSnapshot): string {
+  const c = job.configSummary;
+  if (!c) return '';
+  const conds = c.conditions.map((x) => `${x.from}에서 ${x.to} (${x.date} ${formatHHMM(x.timeFrom)}~${formatHHMM(x.timeTo)})`).join(' / ');
+  const base = `어른 ${c.passengers}명, 간격 ${c.intervalSec}초, 최대 ${c.maxMinutes}분${c.dryRun ? ', 조회만 테스트' : ''}`;
+  return `${base} / 조건 ${c.conditions.length}개: ${conds}`;
 }
 
-function startTimer(): void {
-  stopTimer();
-  timerId = window.setInterval(() => {
-    if (startedAt !== null) elapsedEl.textContent = formatElapsed((Date.now() - startedAt) / 1000);
-  }, 500);
-}
-
-function setRunning(running: boolean): void {
-  startBtn.disabled = running;
-  stopBtn.disabled = !running;
-  if (running) {
-    if (startedAt === null) startedAt = Date.now();
-    startTimer();
-  } else {
-    stopTimer();
-  }
-}
-
-function appendLog(entry: LogEntry): void {
-  const li = document.createElement('li');
-  li.className = `log-item log-${entry.level}`;
-  li.textContent = `${entry.time} [${entry.level}] ${entry.message}`;
-  logListEl.appendChild(li);
-  while (logListEl.children.length > MAX_LOGS) logListEl.removeChild(logListEl.firstChild as Node);
-  logListEl.scrollTop = logListEl.scrollHeight;
-}
-
-function showError(code: string, message: string): void {
-  errorBannerEl.hidden = false;
-  errorBannerEl.textContent = `[${code}] ${message}`;
-}
-
-function ensureConditionStatusCard(cond: { id: string; summary: ConditionSummary }): HTMLElement {
-  let card = conditionStatusListEl.querySelector<HTMLElement>(`[data-status-condition="${cond.id}"]`);
-  if (!card) {
-    card = document.createElement('div');
-    card.className = 'condition-status-card';
-    card.dataset.statusCondition = cond.id;
-    card.innerHTML = `
-      <div class="cs-head">
-        <span class="cs-summary"></span>
-        <span class="badge cs-badge"></span>
-      </div>
-      <p class="cs-detail detail"></p>
-      <div class="cs-result result" hidden></div>
-      <div class="cs-error banner error" hidden></div>
-    `;
-    conditionStatusListEl.appendChild(card);
-  }
-  card.querySelector<HTMLElement>('.cs-summary')!.textContent = formatSummary(cond.summary);
-  return card;
-}
-
-function renderConditionResult(card: HTMLElement, result: Reservation | null): void {
-  const box = card.querySelector<HTMLElement>('.cs-result')!;
-  if (!result) {
-    box.hidden = true;
-    box.replaceChildren();
-    return;
-  }
-  box.hidden = false;
-  box.replaceChildren();
+function renderConditionResultBlock(result: Reservation | null): HTMLElement | null {
+  if (!result) return null;
+  const box = document.createElement('div');
+  box.className = 'result';
   const h = document.createElement('h4');
   h.textContent = '예약 완료 (미결제)';
   const dl = document.createElement('dl');
@@ -316,186 +263,314 @@ function renderConditionResult(card: HTMLElement, result: Reservation | null): v
   }
   const p = document.createElement('p');
   p.className = 'notice';
-  p.textContent = 'Chrome 창에서 결제를 진행하세요. 이 앱은 결제를 자동으로 하지 않습니다.';
+  p.textContent = '10분 이내 직접 결제하세요.';
   box.append(h, dl, p);
+  return box;
 }
 
-function updateConditionStatus(cond: ConditionSnapshot): void {
-  const card = ensureConditionStatusCard(cond);
-  const badge = card.querySelector<HTMLElement>('.cs-badge')!;
-  badge.textContent = conditionStatusLabel(cond.state);
-  badge.className = `badge cs-badge badge-${cond.state}`;
-  card.querySelector<HTMLElement>('.cs-detail')!.textContent = cond.detail ?? '';
-  renderConditionResult(card, cond.result);
-  const errEl = card.querySelector<HTMLElement>('.cs-error')!;
-  if (cond.error) {
-    errEl.hidden = false;
-    errEl.textContent = `[${cond.error.code}] ${cond.error.message}`;
+function renderJobConditions(container: HTMLElement, conditions: ConditionSnapshot[]): void {
+  container.replaceChildren();
+  for (const cond of conditions) {
+    const card = document.createElement('div');
+    card.className = 'condition-status-card';
+    card.dataset.statusCondition = cond.id;
+
+    const head = document.createElement('div');
+    head.className = 'cs-head';
+    const summary = document.createElement('span');
+    summary.className = 'cs-summary';
+    summary.textContent = formatSummary(cond.summary);
+    const badge = document.createElement('span');
+    badge.className = `badge cs-badge badge-${cond.state}`;
+    badge.textContent = conditionStatusLabel(cond.state);
+    head.append(summary, badge);
+    card.appendChild(head);
+
+    if (cond.detail) {
+      const detail = document.createElement('p');
+      detail.className = 'cs-detail detail';
+      detail.textContent = cond.detail;
+      card.appendChild(detail);
+    }
+    const resultEl = renderConditionResultBlock(cond.result);
+    if (resultEl) card.appendChild(resultEl);
+    if (cond.error) {
+      const err = document.createElement('div');
+      err.className = 'cs-error banner error';
+      err.textContent = `[${cond.error.code}] ${cond.error.message}`;
+      card.appendChild(err);
+    }
+    container.appendChild(card);
+  }
+}
+
+function renderJobLogs(card: HTMLElement, logs: JobSnapshot['logs']): void {
+  const list = card.querySelector<HTMLElement>('.job-logs')!;
+  list.replaceChildren();
+  for (const entry of logs) {
+    const li = document.createElement('li');
+    li.className = `log-item log-${entry.level}`;
+    li.textContent = `${entry.time} [${entry.level}] ${entry.message}`;
+    list.appendChild(li);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+
+function setJobBanner(card: HTMLElement, message: string | null): void {
+  const el = card.querySelector<HTMLElement>('.job-error')!;
+  if (message) {
+    el.hidden = false;
+    el.textContent = message;
   } else {
-    errEl.hidden = true;
-    errEl.textContent = '';
+    el.hidden = true;
+    el.textContent = '';
   }
 }
 
-function initConditionStatusesFromConfig(config: StartConfig): void {
-  conditionStatusListEl.replaceChildren();
-  for (const cond of config.conditions) {
-    updateConditionStatus({
-      id: cond.id,
-      summary: {
-        from: cond.from, to: cond.to, date: cond.date, timeFrom: cond.timeFrom, timeTo: cond.timeTo,
-        trainGroups: cond.trainGroups, seatPref: cond.seatPref,
-      },
-      state: 'pending', detail: null, result: null, error: null,
-    });
-  }
+function createJobCard(job: JobSnapshot): HTMLElement {
+  const card = document.createElement('div');
+  card.className = 'job-card';
+  card.dataset.jobId = job.id;
+  card.innerHTML = `
+    <div class="job-head">
+      <div class="job-title-wrap">
+        <strong class="job-title"></strong>
+        <span class="badge job-badge"></span>
+      </div>
+      <div class="job-actions">
+        <span class="job-elapsed"></span>
+        <button type="button" class="primary job-start">시작</button>
+        <button type="button" class="job-stop">중지</button>
+        <button type="button" class="job-toggle">접기</button>
+        <button type="button" class="btn-remove job-delete">삭제</button>
+      </div>
+    </div>
+    <div class="job-body">
+      <p class="job-summary"></p>
+      <p class="job-detail detail"></p>
+      <div class="job-error banner error" hidden></div>
+      <div class="job-conditions"></div>
+      <h3 class="log-title">로그</h3>
+      <ul class="log-list job-logs"></ul>
+    </div>
+  `;
+  card.querySelector('.job-start')!.addEventListener('click', () => { void runJobAction(job.id, 'start'); });
+  card.querySelector('.job-stop')!.addEventListener('click', () => { void runJobAction(job.id, 'stop'); });
+  card.querySelector('.job-delete')!.addEventListener('click', () => { void onDeleteJob(job.id); });
+  card.querySelector('.job-toggle')!.addEventListener('click', () => {
+    jobExpanded.set(job.id, !(jobExpanded.get(job.id) ?? true));
+    const current = jobs.find((j) => j.id === job.id);
+    if (current) upsertJob(current);
+  });
+  jobListEl.appendChild(card);
+  jobCards.set(job.id, card);
+  return card;
 }
 
-function restore(snapshot: Snapshot): void {
-  logListEl.replaceChildren();
-  for (const log of snapshot.logs) appendLog(log);
-  setBadge(snapshot.state, snapshot.detail ?? '');
-  errorBannerEl.hidden = true;
-  errorBannerEl.textContent = '';
-  if (snapshot.error) showError(snapshot.error.code, snapshot.error.message);
-  conditionStatusListEl.replaceChildren();
-  for (const cond of snapshot.conditions) updateConditionStatus(cond);
-  if (snapshot.running) {
-    if (startedAt === null) startedAt = Date.now();
-    setRunning(true);
+function renderJobCard(card: HTMLElement, job: JobSnapshot): void {
+  const title = card.querySelector<HTMLElement>('.job-title')!;
+  title.textContent = `작업 ${jobNumber(job.id)}`;
+  const badge = card.querySelector<HTMLElement>('.job-badge')!;
+  badge.textContent = statusLabel(job.state);
+  badge.className = `badge job-badge badge-${job.state}`;
+
+  const startBtn = card.querySelector<HTMLButtonElement>('.job-start')!;
+  const stopBtn = card.querySelector<HTMLButtonElement>('.job-stop')!;
+  startBtn.disabled = job.running;
+  stopBtn.disabled = !job.running;
+
+  const elapsed = card.querySelector<HTMLElement>('.job-elapsed')!;
+  elapsed.textContent = elapsedText(job.id, job.running);
+
+  card.querySelector<HTMLElement>('.job-summary')!.textContent = formatJobSummary(job);
+  card.querySelector<HTMLElement>('.job-detail')!.textContent = job.detail ?? '';
+  setJobBanner(card, job.error ? `[${job.error.code}] ${job.error.message}` : null);
+  renderJobConditions(card.querySelector<HTMLElement>('.job-conditions')!, job.conditions);
+  renderJobLogs(card, job.logs);
+
+  const expanded = jobExpanded.get(job.id) ?? true;
+  card.querySelector<HTMLElement>('.job-body')!.hidden = !expanded;
+  card.querySelector<HTMLElement>('.job-toggle')!.textContent = expanded ? '접기' : '펼치기';
+}
+
+function updateEmptyState(): void {
+  jobListEmptyEl.hidden = jobs.length > 0;
+}
+
+function upsertJob(job: JobSnapshot): void {
+  const prev = jobs.find((j) => j.id === job.id);
+  if (job.running && !(prev?.running ?? false)) {
+    if (!jobStartedAt.has(job.id)) jobStartedAt.set(job.id, Date.now());
+    jobFinishedElapsed.delete(job.id);
+  } else if (!job.running && (prev?.running ?? false)) {
+    const started = jobStartedAt.get(job.id);
+    if (started !== undefined) jobFinishedElapsed.set(job.id, (Date.now() - started) / 1000);
+    jobStartedAt.delete(job.id);
+  }
+
+  if (prev) {
+    jobs[jobs.indexOf(prev)] = job;
   } else {
-    startedAt = null;
-    setRunning(false);
+    jobs.push(job);
+    jobExpanded.set(job.id, true);
   }
+  jobs.sort((a, b) => Number(jobNumber(a.id)) - Number(jobNumber(b.id)));
+
+  let card = jobCards.get(job.id);
+  if (!card) card = createJobCard(job);
+  renderJobCard(card, job);
+  for (const j of jobs) {
+    const c = jobCards.get(j.id);
+    if (c) jobListEl.appendChild(c);
+  }
+  updateEmptyState();
 }
 
-function findStatusCard(id: string): HTMLElement | null {
-  for (const el of conditionStatusListEl.querySelectorAll<HTMLElement>('.condition-status-card')) {
-    if (el.dataset.statusCondition === id) return el;
-  }
-  return null;
+function removeJobLocally(id: string): void {
+  jobs = jobs.filter((j) => j.id !== id);
+  const card = jobCards.get(id);
+  if (card) card.remove();
+  jobCards.delete(id);
+  jobExpanded.delete(id);
+  jobStartedAt.delete(id);
+  jobFinishedElapsed.delete(id);
+  updateEmptyState();
 }
 
-let resyncing = false;
-
-async function resyncFromServer(): Promise<void> {
-  if (resyncing) return;
-  resyncing = true;
+async function runJobAction(id: string, action: 'start' | 'stop'): Promise<void> {
+  const card = jobCards.get(id);
   try {
-    restore(await getStatus());
-  } catch {
-    // 다음 이벤트나 재연결에서 다시 시도한다.
-  } finally {
-    resyncing = false;
+    if (action === 'start') await startJob(id);
+    else await stopJob(id);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (card) setJobBanner(card, message);
   }
 }
 
-function handleEvent(ev: ServerEvent): void {
-  if (ev.type === 'snapshot') {
-    restore(ev.snapshot);
-    return;
-  }
-  if (ev.type === 'state') {
-    setBadge(ev.state, ev.detail ?? '');
-    if (ACTIVE_STATES.includes(ev.state)) {
-      // 다른 기기에서 시작된 작업 등으로 조건 카드가 없으면 서버 스냅샷으로 동기화한다.
-      if (conditionStatusListEl.children.length === 0) void resyncFromServer();
-      if (startedAt === null) startedAt = Date.now();
-      setRunning(true);
-    } else {
-      setRunning(false);
-    }
-    return;
-  }
-  if (ev.type === 'condition') {
-    const card = findStatusCard(ev.conditionId);
-    if (!card) {
-      void resyncFromServer();
-      return;
-    }
-    const badge = card.querySelector<HTMLElement>('.cs-badge')!;
-    badge.textContent = conditionStatusLabel(ev.state);
-    badge.className = `badge cs-badge badge-${ev.state}`;
-    card.querySelector<HTMLElement>('.cs-detail')!.textContent = ev.detail ?? '';
-    if (ev.state === 'error') {
-      const errEl = card.querySelector<HTMLElement>('.cs-error')!;
-      errEl.hidden = false;
-      errEl.textContent = ev.detail ?? '조건 처리 중 오류가 발생했습니다.';
-    }
-    return;
-  }
-  if (ev.type === 'result') {
-    const card = findStatusCard(ev.conditionId);
-    if (!card) {
-      void resyncFromServer();
-      return;
-    }
-    renderConditionResult(card, ev.reservation);
-    return;
-  }
-  if (ev.type === 'log') {
-    appendLog({ time: nowTime(), level: ev.level, message: ev.message });
-    return;
-  }
-  if (ev.type === 'error') {
-    showError(ev.code, ev.message);
+async function onDeleteJob(id: string): Promise<void> {
+  if (!window.confirm(`작업 ${jobNumber(id)}을 삭제할까요? 실행 중이면 중지되고 해당 세션이 닫힙니다.`)) return;
+  try {
+    await deleteJob(id);
+    removeJobLocally(id);
+  } catch (err) {
+    const card = jobCards.get(id);
+    if (card) setJobBanner(card, err instanceof Error ? err.message : String(err));
   }
 }
 
-// ---------- 동작 ----------
-
-async function onStart(): Promise<void> {
+async function onAddJob(): Promise<void> {
   clearFormErrors();
   const result = validateForm(collectForm(), todayISO());
   if (!result.ok) {
     showFormErrors(result.errors);
     return;
   }
-  logListEl.replaceChildren();
-  errorBannerEl.hidden = true;
-  errorBannerEl.textContent = '';
-  elapsedEl.textContent = '0초';
-  initConditionStatusesFromConfig(result.config);
-  startedAt = Date.now();
-  setRunning(true);
-  setBadge('launching', '시작 중...');
   try {
-    await startJob(result.config);
-    try {
-      restore(await getStatus());
-    } catch {
-      // SSE 이벤트로 곧 갱신된다.
-    }
+    const job = await createJob(result.config);
+    upsertJob(job);
+    resetConditionCards();
+    clearFormErrors();
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    try {
-      // 409(이미 작업 중) 등 서버 상태가 다르면 서버 스냅샷으로 맞춘다.
-      restore(await getStatus());
-      showError('START_FAILED', message);
-    } catch {
-      setRunning(false);
-      setBadge('error', message);
-      showError('START_FAILED', message);
-    }
+    formErrorsEl.textContent = err instanceof Error ? err.message : String(err);
   }
 }
 
-async function onStop(): Promise<void> {
+let savedCredentials: Credentials[] = [];
+
+function renderSavedCredentials(): void {
+  savedCredentialsEl.replaceChildren();
+  for (const cred of savedCredentials) {
+    const row = document.createElement('div');
+    row.className = 'saved-cred-row';
+    row.dataset.loginId = cred.loginId;
+    const name = document.createElement('span');
+    name.className = 'saved-cred-id';
+    name.textContent = cred.loginId;
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'btn-secondary saved-cred-select';
+    selectBtn.textContent = '선택';
+    selectBtn.addEventListener('click', () => {
+      loginIdEl.value = cred.loginId;
+      passwordEl.value = cred.password;
+      saveCredentialsMsg.textContent = '';
+    });
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn-remove saved-cred-delete';
+    removeBtn.textContent = '삭제';
+    removeBtn.addEventListener('click', () => { void onDeleteCredential(cred.loginId); });
+    row.append(name, selectBtn, removeBtn);
+    savedCredentialsEl.appendChild(row);
+  }
+}
+
+async function onSaveCredentials(): Promise<void> {
+  const loginId = loginIdEl.value.trim();
+  const password = passwordEl.value;
+  if (!loginId || !password) {
+    saveCredentialsMsg.textContent = '아이디와 비밀번호를 입력하세요.';
+    return;
+  }
   try {
-    await stopJob();
+    savedCredentials = await saveCredentials({ loginId, password });
+    renderSavedCredentials();
+    saveCredentialsMsg.textContent = '저장됨';
+    window.setTimeout(() => {
+      if (saveCredentialsMsg.textContent === '저장됨') saveCredentialsMsg.textContent = '';
+    }, 2000);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    showError('STOP_FAILED', message);
+    saveCredentialsMsg.textContent = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function onDeleteCredential(loginId: string): Promise<void> {
+  try {
+    savedCredentials = await deleteCredentials(loginId);
+    renderSavedCredentials();
+  } catch (err) {
+    saveCredentialsMsg.textContent = err instanceof Error ? err.message : String(err);
+  }
+}
+
+function handleEvent(ev: ServerEvent): void {
+  if (ev.type === 'snapshot') {
+    const keep = new Set(ev.jobs.map((j) => j.id));
+    for (const job of [...jobs]) {
+      if (!keep.has(job.id)) removeJobLocally(job.id);
+    }
+    for (const job of ev.jobs) upsertJob(job);
+    updateEmptyState();
+    return;
+  }
+  if (ev.type === 'job') {
+    upsertJob(ev.job);
+    return;
+  }
+  if (ev.type === 'job-removed') {
+    removeJobLocally(ev.jobId);
   }
 }
 
 async function init(): Promise<void> {
   createConditionCard();
   addConditionBtn.addEventListener('click', () => createConditionCard());
-  startBtn.addEventListener('click', () => { void onStart(); });
-  stopBtn.addEventListener('click', () => { void onStop(); });
+  addJobBtn.addEventListener('click', () => { void onAddJob(); });
+  saveCredentialsBtn.addEventListener('click', () => { void onSaveCredentials(); });
 
   subscribeEvents(handleEvent);
+
+  try {
+    savedCredentials = await getCredentials();
+    renderSavedCredentials();
+    if (savedCredentials.length > 0 && !loginIdEl.value) {
+      loginIdEl.value = savedCredentials[0].loginId;
+      passwordEl.value = savedCredentials[0].password;
+    }
+  } catch (err) {
+    console.error('저장된 로그인 정보 로드 실패', err);
+  }
 
   try {
     const stations = await getStations();
@@ -507,6 +582,22 @@ async function init(): Promise<void> {
   } catch (err) {
     console.error('역 목록 로드 실패', err);
   }
+
+  try {
+    for (const job of await getJobs()) upsertJob(job);
+    updateEmptyState();
+  } catch (err) {
+    console.error('작업 목록 로드 실패', err);
+  }
+
+  window.setInterval(() => {
+    for (const job of jobs) {
+      if (!job.running) continue;
+      const card = jobCards.get(job.id);
+      const el = card?.querySelector<HTMLElement>('.job-elapsed');
+      if (el) el.textContent = elapsedText(job.id, true);
+    }
+  }, 500);
 }
 
 void init();
