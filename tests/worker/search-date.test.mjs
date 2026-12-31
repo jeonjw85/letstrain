@@ -16,7 +16,7 @@ function dateFixtureHtml({ pastHours = [] } = {}) {
         <div class="datepicker">
           <p class="date" id="monthLabel">2026. 12.</p>
           <table><tbody><tr>
-            <td><a href="#none" onclick="pickDay(28); return false;"><span class="day">28</span></a></td>
+            <td><a href="#none" onclick="pickDay(28); return false;"><span class="day">28</span><span class="day_txt">출발일</span></a></td>
             <td><a href="#none" onclick="pickDay(29); return false;"><span class="day">29</span></a></td>
           </tr></tbody></table>
         </div>

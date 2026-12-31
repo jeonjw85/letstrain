@@ -26,7 +26,7 @@ export async function selectStation(page, which, name, { log = () => {} } = {}) 
   await modal.waitFor({ state: 'visible', timeout: 5000 });
   const input = page.locator(SELECTORS.stationSearchInput).first();
   await input.fill(name);
-  const exact = page.locator(SELECTORS.stationLink).filter({
+  const exact = page.locator(`${SELECTORS.stationLink}, ${SELECTORS.stationSuggestionLink}`).filter({
     hasText: new RegExp(`^\\s*${escapeRegExp(name)}\\s*$`),
   });
   try {
@@ -69,7 +69,8 @@ export async function setDateAndHour(page, date, timeFrom, { log = () => {} } = 
   for (let i = 0; i < dayCount; i += 1) {
     const link = dayLinks.nth(i);
     const text = (await link.textContent().catch(() => ''))?.trim();
-    if (Number(text) === day) {
+    const match = /^(\d+)/.exec(text || '');
+    if (match && Number(match[1]) === day) {
       await link.click({ timeout: 3000 });
       picked = true;
       break;

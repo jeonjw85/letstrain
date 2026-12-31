@@ -18,6 +18,7 @@ export const SELECTORS = {
   stationModal: '.layerWrap.type_tranin-station-pop_wrap',
   stationSearchInput: '.layerWrap.type_tranin-station-pop_wrap input[name="searchTxt"]',
   stationLink: '.layerWrap.type_tranin-station-pop_wrap .travel-ch_list li a',
+  stationSuggestionLink: '.layerWrap.type_tranin-station-pop_wrap .sch_wrap li a',
   stationSearchButton: '.layerWrap.type_tranin-station-pop_wrap button.btn_sch',
 
   dateTrigger: 'button.btn_d-day',
