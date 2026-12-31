@@ -161,7 +161,7 @@ export async function waitForSearchOutcome(page, { stopSignal, log = () => {}, o
     throwIfStopped(stopSignal);
     const text = await readText();
     if (isNetfunnelText(text)) {
-      await waitForNetfunnel(page, { onWaiting, onResumed });
+      await waitForNetfunnel(page, { onWaiting, onResumed, stopSignal });
       continue;
     }
     if (isBlockText(text)) {
@@ -190,7 +190,7 @@ export async function submitSearch(page, query, { stopSignal, log = () => {}, on
   throwIfStopped(stopSignal);
   await page.goto(SEARCH_URL, { waitUntil: 'domcontentloaded' });
   await closeStartPopups(page);
-  await waitForNetfunnel(page, { onWaiting, onResumed });
+  await waitForNetfunnel(page, { onWaiting, onResumed, stopSignal });
   throwIfStopped(stopSignal);
 
   await selectStation(page, 'from', query.from, { log });

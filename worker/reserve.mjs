@@ -35,13 +35,13 @@ async function readVisibleModal(page) {
   return { ok, text };
 }
 
-async function handleNetfunnelIfPresent(page, hooks) {
+async function handleNetfunnelIfPresent(page, hooks, stopSignal) {
   const text = await page.evaluate(() => document.body?.innerText || '').catch(() => {
     if (page.isClosed()) throw new BrowserClosedError();
     return '';
   });
   if (!isNetfunnelText(text)) return false;
-  await waitForNetfunnel(page, { onWaiting: hooks.onWaiting, onResumed: hooks.onResumed });
+  await waitForNetfunnel(page, { onWaiting: hooks.onWaiting, onResumed: hooks.onResumed, stopSignal });
   return true;
 }
 
@@ -93,7 +93,7 @@ export async function reserveSeat(page, target, opts = {}) {
       throwIfStopped(stopSignal);
       ensureOpen(page);
       throwIfDialog();
-      if (await handleNetfunnelIfPresent(page, hooks)) continue;
+      if (await handleNetfunnelIfPresent(page, hooks, stopSignal)) continue;
       if ((await page.locator(`${SELECTORS.reserveTrayButton}:visible`).count().catch(() => 0)) > 0) {
         ready = true;
         break;
@@ -125,7 +125,7 @@ export async function reserveSeat(page, target, opts = {}) {
     while (!clicked) {
       throwIfStopped(stopSignal);
       ensureOpen(page);
-      if (await handleNetfunnelIfPresent(page, hooks)) continue;
+      if (await handleNetfunnelIfPresent(page, hooks, stopSignal)) continue;
       try {
         await page.locator(`${SELECTORS.reserveTrayButton}:visible`).first().click({ timeout: 1500 });
         clicked = true;
@@ -152,7 +152,7 @@ export async function reserveSeat(page, target, opts = {}) {
       ensureOpen(page);
       if (detailReached()) break;
       throwIfDialog();
-      if (await handleNetfunnelIfPresent(page, hooks)) continue;
+      if (await handleNetfunnelIfPresent(page, hooks, stopSignal)) continue;
       const modal = await readVisibleModal(page);
       if (modal) {
         if (isSoldOutText(modal.text)) {

@@ -48,4 +48,13 @@ describe('browser helpers', () => {
     await expect(waitForNetfunnel(page, { timeoutMs: 500, pollMs: 100 })).rejects.toMatchObject({ code: 'NETFUNNEL_TIMEOUT' });
     await page.close();
   });
+  it('대기열 대기 중 stopSignal이 중단되면 STOPPED', async () => {
+    const page = await browser.newPage();
+    await page.setContent('<div>대기열에서 대기 중입니다</div>');
+    const controller = new AbortController();
+    const p = waitForNetfunnel(page, { timeoutMs: 60000, pollMs: 100, stopSignal: controller.signal });
+    setTimeout(() => controller.abort(), 150);
+    await expect(p).rejects.toMatchObject({ code: 'STOPPED' });
+    await page.close();
+  });
 });

@@ -1,8 +1,7 @@
 export type SeatPref = 'general_first' | 'general_only' | 'special_only';
 
-export interface FormValues {
-  loginId: string;
-  password: string;
+export interface ConditionFormValues {
+  id: string;
   from: string;
   to: string;
   date: string;
@@ -10,26 +9,37 @@ export interface FormValues {
   timeTo: string;
   trainGroups: string[];
   seatPref: SeatPref;
+}
+
+export interface FormValues {
+  loginId: string;
+  password: string;
   passengers: string;
   intervalSec: string;
   maxMinutes: string;
   dryRun: boolean;
+  conditions: ConditionFormValues[];
+}
+
+export interface ConditionConfig {
+  id: string;
+  from: string;
+  to: string;
+  date: string;
+  timeFrom: string;
+  timeTo: string;
+  trainGroups: string[];
+  seatPref: SeatPref;
 }
 
 export interface StartConfig {
   loginId: string;
   password: string;
-  from: string;
-  to: string;
-  date: string;
-  timeFrom: string;
-  timeTo: string;
-  trainGroups: string[];
-  seatPref: SeatPref;
   passengers: number;
   intervalSec: number;
   maxMinutes: number;
   dryRun: boolean;
+  conditions: ConditionConfig[];
 }
 
 export type ValidationResult =
@@ -37,6 +47,7 @@ export type ValidationResult =
   | { ok: false; errors: Record<string, string> };
 
 export const MIN_INTERVAL_SEC = 5;
+export const MAX_CONDITIONS = 5;
 
 export const TRAIN_GROUP_OPTIONS: { id: string; label: string }[] = [
   { id: 'ktx', label: 'KTX/KTX-산천' },
@@ -73,34 +84,52 @@ function isValidCalendarDate(date: string): boolean {
   return day <= daysInMonth;
 }
 
-export function validateForm(v: FormValues, todayISO: string): ValidationResult {
-  const errors: Record<string, string> = {};
-  const loginId = v.loginId.trim();
-  const password = v.password;
+function validateCondition(
+  v: ConditionFormValues,
+  index: number,
+  todayISO: string,
+  errors: Record<string, string>,
+): ConditionConfig | null {
+  const prefix = `c${index}.`;
+  const before = Object.keys(errors).length;
+  const id = (v.id ?? '').trim();
   const from = v.from.trim();
   const to = v.to.trim();
   const date = v.date.trim();
 
-  if (!loginId) errors.loginId = '코레일 아이디를 입력하세요.';
-  if (!password) errors.password = '비밀번호를 입력하세요.';
-  if (!from) errors.from = '출발역을 입력하세요.';
-  if (!to) errors.to = '도착역을 입력하세요.';
-  if (from && to && from === to) errors.to = '출발역과 도착역이 같습니다.';
-  if (!isValidCalendarDate(date)) errors.date = '날짜가 올바르지 않습니다.';
-  else if (date < todayISO) errors.date = '날짜는 오늘 이후여야 합니다.';
+  if (!from) errors[`${prefix}from`] = '출발역을 입력하세요.';
+  if (!to) errors[`${prefix}to`] = '도착역을 입력하세요.';
+  if (from && to && from === to) errors[`${prefix}to`] = '출발역과 도착역이 같습니다.';
+  if (!isValidCalendarDate(date)) errors[`${prefix}date`] = '날짜가 올바르지 않습니다.';
+  else if (date < todayISO) errors[`${prefix}date`] = '날짜는 오늘 이후여야 합니다.';
 
   const timeFrom = toHHMM(v.timeFrom);
   const timeTo = toHHMM(v.timeTo);
-  if (!timeFrom) errors.timeFrom = '시작 시각을 HH:MM 형식으로 입력하세요.';
-  if (!timeTo) errors.timeTo = '종료 시각을 HH:MM 형식으로 입력하세요.';
+  if (!timeFrom) errors[`${prefix}timeFrom`] = '시작 시각을 HH:MM 형식으로 입력하세요.';
+  if (!timeTo) errors[`${prefix}timeTo`] = '종료 시각을 HH:MM 형식으로 입력하세요.';
   if (timeFrom && timeTo && Number(timeFrom) >= Number(timeTo)) {
-    errors.timeTo = '종료 시각은 시작 시각보다 늦어야 합니다.';
+    errors[`${prefix}timeTo`] = '종료 시각은 시작 시각보다 늦어야 합니다.';
   }
-
   if (!Array.isArray(v.trainGroups) || v.trainGroups.length === 0) {
-    errors.trainGroups = '열차 종류를 하나 이상 선택하세요.';
+    errors[`${prefix}trainGroups`] = '열차 종류를 하나 이상 선택하세요.';
   }
+  if (Object.keys(errors).length !== before) return null;
+  return {
+    id, from, to, date,
+    timeFrom: timeFrom as string,
+    timeTo: timeTo as string,
+    trainGroups: [...v.trainGroups],
+    seatPref: v.seatPref,
+  };
+}
 
+export function validateForm(v: FormValues, todayISO: string): ValidationResult {
+  const errors: Record<string, string> = {};
+  const loginId = v.loginId.trim();
+  const password = v.password;
+
+  if (!loginId) errors.loginId = '코레일 아이디를 입력하세요.';
+  if (!password) errors.password = '비밀번호를 입력하세요.';
   const passengers = Number(v.passengers);
   if (!Number.isInteger(passengers) || passengers < 1 || passengers > 9) {
     errors.passengers = '인원은 1~9명이어야 합니다.';
@@ -114,17 +143,26 @@ export function validateForm(v: FormValues, todayISO: string): ValidationResult 
     errors.maxMinutes = '최대 실행 시간은 1분 이상이어야 합니다.';
   }
 
+  const conditions: ConditionConfig[] = [];
+  if (!Array.isArray(v.conditions) || v.conditions.length === 0) {
+    errors.conditions = '감시할 조건을 하나 이상 추가하세요.';
+  } else if (v.conditions.length > MAX_CONDITIONS) {
+    errors.conditions = `조건은 최대 ${MAX_CONDITIONS}개까지 설정할 수 있습니다.`;
+  } else {
+    const ids = new Set<string>();
+    v.conditions.forEach((cond, index) => {
+      const id = (cond.id ?? '').trim();
+      if (!id || id.length > 32) errors.conditions = '조건 id가 올바르지 않습니다.';
+      else if (ids.has(id)) errors.conditions = '조건 id가 중복되었습니다.';
+      ids.add(id);
+      const built = validateCondition(cond, index, todayISO, errors);
+      if (built) conditions.push(built);
+    });
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
-    config: {
-      loginId, password, from, to, date,
-      timeFrom: timeFrom as string,
-      timeTo: timeTo as string,
-      trainGroups: [...v.trainGroups],
-      seatPref: v.seatPref,
-      passengers, intervalSec, maxMinutes,
-      dryRun: Boolean(v.dryRun),
-    },
+    config: { loginId, password, passengers, intervalSec, maxMinutes, dryRun: Boolean(v.dryRun), conditions },
   };
 }

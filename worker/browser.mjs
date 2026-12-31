@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { SELECTORS, PATTERNS } from './selectors.mjs';
 import { isNetfunnelText } from './detect.mjs';
-import { ChromeNotFoundError, NetfunnelTimeoutError } from './errors.mjs';
+import { ChromeNotFoundError, NetfunnelTimeoutError, StoppedError } from './errors.mjs';
 
 // patchright-core 전용. 표준 playwright/puppeteer/headless/추가 launch args로 바꾸지 말 것
 // (탐지 코드 -8003 / -8002 / -4003 재발 사례가 확인된 설정이다).
@@ -105,10 +105,11 @@ export async function dismissBlockedDialogIfPresent(page, { attempts = 3, waitMs
   return clicked;
 }
 
-export async function waitForNetfunnel(page, { timeoutMs = 300000, pollMs = 1000, onWaiting, onResumed } = {}) {
+export async function waitForNetfunnel(page, { timeoutMs = 300000, pollMs = 1000, onWaiting, onResumed, stopSignal } = {}) {
   const start = Date.now();
   let detected = false;
   for (;;) {
+    if (stopSignal?.aborted) throw new StoppedError();
     const text = await page.evaluate(() => document.body.innerText).catch(() => '');
     if (!isNetfunnelText(text)) {
       if (detected) {

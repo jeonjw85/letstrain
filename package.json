@@ -1,25 +1,22 @@
 {
   "name": "letstrain",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "코레일 승차권 자동 예매 데스크톱 앱 (개인용)",
+  "description": "코레일 승차권 자동 예매 로컬 웹 앱 (개인용)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "tauri": "tauri",
+    "server": "cargo run --manifest-path server/Cargo.toml",
     "probe": "node scripts/probe.mjs",
-    "stage": "node scripts/stage-worker.mjs",
     "update-stations": "node scripts/update-stations.mjs"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.13.0",
     "patchright-core": "1.64.3"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.1",
     "typescript": "7.1.2",
     "vite": "8.4.6",
     "vitest": "5.1.2"

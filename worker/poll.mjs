@@ -18,10 +18,10 @@ export async function sleepCancellable(ms, stopSignal) {
 export async function pollForSeat({
   checkOnce, reserveOnce, intervalSec, maxMinutes, stopSignal,
   sleep = sleepCancellable, now = Date.now, rng = Math.random, log = () => {},
-  initialSelection = null,
+  initialSelection = null, deadline: deadlineOpt = null,
 }) {
   const start = now();
-  const deadline = start + maxMinutes * 60_000;
+  const deadline = deadlineOpt ?? (start + maxMinutes * 60_000);
   let consecutiveErrors = 0;
   let pending = initialSelection;
 

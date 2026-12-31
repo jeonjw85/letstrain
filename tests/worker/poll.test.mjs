@@ -100,4 +100,15 @@ describe('pollForSeat', () => {
     })).rejects.toMatchObject({ code: 'UNEXPECTED_STATE' });
     expect(reserveCalls).toBe(3);
   });
+  it('deadline(절대 시각)이 maxMinutes보다 우선한다', async () => {
+    let t = 1_000_000;
+    let calls = 0;
+    await expect(pollForSeat({
+      ...base, maxMinutes: 120, deadline: t + 10_000,
+      now: () => t, sleep: async (ms) => { t += ms; },
+      checkOnce: async () => { calls += 1; return null; },
+      reserveOnce: async () => ({}),
+    })).rejects.toMatchObject({ code: 'TIMEOUT' });
+    expect(calls).toBe(2);
+  });
 });

@@ -20,7 +20,7 @@ export async function login(page, { loginId, password, stopSignal, log = () => {
   throwIfStopped(stopSignal);
   await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' });
   await closeStartPopups(page);
-  await waitForNetfunnel(page, { onWaiting, onResumed });
+  await waitForNetfunnel(page, { onWaiting, onResumed, stopSignal });
   throwIfStopped(stopSignal);
 
   const loggedInCount = () => page.locator(SELECTORS.loggedInMarker).count().catch(() => 0);
@@ -57,7 +57,7 @@ export async function login(page, { loginId, password, stopSignal, log = () => {
       if ((await loggedInCount()) > 0) return;
       const text = await page.evaluate(() => document.body.innerText).catch(() => '');
       if (isNetfunnelText(text)) {
-        await waitForNetfunnel(page, { onWaiting, onResumed });
+        await waitForNetfunnel(page, { onWaiting, onResumed, stopSignal });
         continue;
       }
       if (isCommErrorText(text)) {

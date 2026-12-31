@@ -1,10 +1,17 @@
 import { ConfigError } from './errors.mjs';
 import { normalizeConfig } from './config.mjs';
 
-export const STATES = ['launching', 'logging_in', 'searching', 'polling', 'waiting_queue', 'reserving', 'reserved', 'stopped', 'error'];
+export const STATES = ['launching', 'logging_in', 'searching', 'waiting_queue', 'running', 'completed', 'stopped', 'error'];
+export const CONDITION_STATES = ['pending', 'searching', 'polling', 'reserving', 'reserved', 'timeout', 'error', 'stopped'];
 
 export function eventState(state, detail) {
   const e = { type: 'state', state };
+  if (detail !== undefined && detail !== null) e.detail = detail;
+  return e;
+}
+
+export function eventCondition(conditionId, state, detail) {
+  const e = { type: 'condition', conditionId, state };
   if (detail !== undefined && detail !== null) e.detail = detail;
   return e;
 }
@@ -13,8 +20,8 @@ export function eventLog(level, message) {
   return { type: 'log', level, message };
 }
 
-export function eventResult(reservation) {
-  return { type: 'result', reservation };
+export function eventResult(conditionId, reservation) {
+  return { type: 'result', conditionId, reservation };
 }
 
 export function eventError(code, message) {

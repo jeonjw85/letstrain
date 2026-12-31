@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { toHHMM, validateForm } from '../../src/validate.ts';
+import { toHHMM, validateForm, MAX_CONDITIONS } from '../../src/validate.ts';
 
+const cond = (over = {}) => ({
+  id: 'c1', from: '서울', to: '부산', date: '2026-12-31', timeFrom: '09:00', timeTo: '18:00',
+  trainGroups: ['ktx'], seatPref: 'general_first', ...over,
+});
 const form = {
-  loginId: 'hong@example.com', password: 'pw', from: '서울', to: '부산', date: '2026-12-31',
-  timeFrom: '09:00', timeTo: '18:00', trainGroups: ['ktx'], seatPref: 'general_first',
-  passengers: '1', intervalSec: '10', maxMinutes: '120', dryRun: false,
+  loginId: 'hong@example.com', password: 'pw', passengers: '1', intervalSec: '10', maxMinutes: '120',
+  dryRun: false, conditions: [cond(), cond({ id: 'c2', to: '대전' })],
 };
 const today = '2026-12-27';
 
@@ -15,26 +18,36 @@ describe('toHHMM', () => {
   ])('%s → %s', (i, o) => expect(toHHMM(i)).toBe(o));
 });
 
-describe('validateForm', () => {
-  it('유효한 폼을 HHMM 설정으로 변환한다', () => {
+describe('validateForm (다중 조건)', () => {
+  it('조건 배열을 HHMM 설정으로 변환한다', () => {
     const r = validateForm(form, today);
     expect(r.ok).toBe(true);
-    expect(r.config.timeFrom).toBe('0900');
-    expect(r.config.timeTo).toBe('1800');
+    expect(r.config.conditions).toHaveLength(2);
+    expect(r.config.conditions[1]).toMatchObject({ id: 'c2', to: '대전', timeFrom: '0900', timeTo: '1800' });
     expect(r.config.passengers).toBe(1);
+    expect(r.config.conditions[0]).not.toHaveProperty('timeFrom', '09:00');
   });
   it.each([
-    ['from==to', { to: '서울' }, 'to'],
-    ['과거 날짜', { date: '2026-12-26' }, 'date'],
-    ['시간 역전', { timeFrom: '18:00', timeTo: '09:00' }, 'timeTo'],
-    ['열차 그룹 없음', { trainGroups: [] }, 'trainGroups'],
+    ['조건 없음', { conditions: [] }, 'conditions'],
+    ['조건 6개', { conditions: Array.from({ length: MAX_CONDITIONS + 1 }, (_, i) => cond({ id: `c${i + 1}` })) }, 'conditions'],
+    ['조건 id 중복', { conditions: [cond({ id: 'x' }), cond({ id: 'x', to: '대전' })] }, 'conditions'],
+    ['빈 비밀번호', { password: '' }, 'password'],
     ['인원 0', { passengers: '0' }, 'passengers'],
     ['인원 10', { passengers: '10' }, 'passengers'],
     ['간격 4초', { intervalSec: '4' }, 'intervalSec'],
     ['최대 시간 0', { maxMinutes: '0' }, 'maxMinutes'],
-    ['빈 비밀번호', { password: '' }, 'password'],
   ])('%s → %s 오류', (_label, patch, key) => {
     const r = validateForm({ ...form, ...patch }, today);
+    expect(r.ok).toBe(false);
+    expect(r.errors[key]).toBeTruthy();
+  });
+  it.each([
+    ['from==to', { to: '서울' }, 'c0.to'],
+    ['과거 날짜', { date: '2026-12-26' }, 'c0.date'],
+    ['시간 역전', { timeFrom: '18:00', timeTo: '09:00' }, 'c0.timeTo'],
+    ['열차 그룹 없음', { trainGroups: [] }, 'c0.trainGroups'],
+  ])('조건 오류: %s → %s', (_label, over, key) => {
+    const r = validateForm({ ...form, conditions: [cond(over), cond({ id: 'c2', to: '대전' })] }, today);
     expect(r.ok).toBe(false);
     expect(r.errors[key]).toBeTruthy();
   });

@@ -45,3 +45,14 @@ const FATAL_CODES = new Set(['ANTIBOT_BLOCKED', 'NETFUNNEL_TIMEOUT', 'BROWSER_CL
 export function isFatalError(err) {
   return Boolean(err) && typeof err.code === 'string' && FATAL_CODES.has(err.code);
 }
+
+// 전역 치명 오류: 하나의 조건에서 발생하면 전체 작업(모든 조건)을 중지해야 하는 오류.
+// (조건별로 처리되는 TIMEOUT, STOPPED, 조건 내부 UNEXPECTED_STATE 등은 제외)
+export const GLOBAL_FATAL_CODES = new Set([
+  'LOGIN_FAILED', 'LOGIN_COMM_ERROR', 'ANTIBOT_BLOCKED', 'NETFUNNEL_TIMEOUT',
+  'BROWSER_CLOSED', 'CHROME_NOT_FOUND', 'WORKER_EXITED', 'INVALID_CONFIG',
+]);
+
+export function isGlobalFatal(err) {
+  return Boolean(err) && typeof err.code === 'string' && GLOBAL_FATAL_CODES.has(err.code);
+}
