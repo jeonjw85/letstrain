@@ -16,6 +16,19 @@ describe('toHHMM', () => {
     ['09:00', '0900'], ['18:30', '1830'], ['24:00', '2400'],
     ['9:00', null], ['25:00', null], ['09:60', null],
   ])('%s → %s', (i, o) => expect(toHHMM(i)).toBe(o));
+  it('allow2400=false면 24:00을 거부한다', () => {
+    expect(toHHMM('24:00', false)).toBeNull();
+    expect(toHHMM('24:00', true)).toBe('2400');
+    expect(toHHMM('23:59', false)).toBe('2359');
+  });
+});
+
+describe('validateForm: timeFrom 24:00', () => {
+  it('timeFrom의 24:00은 timeFrom 오류로 표시한다', () => {
+    const r = validateForm({ ...form, conditions: [cond({ timeFrom: '24:00', timeTo: '24:00' }), cond({ id: 'c2', to: '대전' })] }, today);
+    expect(r.ok).toBe(false);
+    expect(r.errors['c0.timeFrom']).toBeTruthy();
+  });
 });
 
 describe('validateForm (다중 조건)', () => {

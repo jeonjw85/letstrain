@@ -369,6 +369,13 @@ function restore(snapshot: Snapshot): void {
   }
 }
 
+function findStatusCard(id: string): HTMLElement | null {
+  for (const el of conditionStatusListEl.querySelectorAll<HTMLElement>('.condition-status-card')) {
+    if (el.dataset.statusCondition === id) return el;
+  }
+  return null;
+}
+
 let resyncing = false;
 
 async function resyncFromServer(): Promise<void> {
@@ -401,7 +408,7 @@ function handleEvent(ev: ServerEvent): void {
     return;
   }
   if (ev.type === 'condition') {
-    const card = conditionStatusListEl.querySelector<HTMLElement>(`[data-status-condition="${ev.conditionId}"]`);
+    const card = findStatusCard(ev.conditionId);
     if (!card) {
       void resyncFromServer();
       return;
@@ -418,7 +425,7 @@ function handleEvent(ev: ServerEvent): void {
     return;
   }
   if (ev.type === 'result') {
-    const card = conditionStatusListEl.querySelector<HTMLElement>(`[data-status-condition="${ev.conditionId}"]`);
+    const card = findStatusCard(ev.conditionId);
     if (!card) {
       void resyncFromServer();
       return;

@@ -62,13 +62,13 @@ export const SEAT_PREF_OPTIONS: { id: SeatPref; label: string }[] = [
   { id: 'special_only', label: '특실만' },
 ];
 
-export function toHHMM(input: string): string | null {
+export function toHHMM(input: string, allow2400 = true): string | null {
   const m = /^(\d{2}):(\d{2})$/.exec(input.trim());
   if (!m) return null;
   const hour = Number(m[1]);
   const minute = Number(m[2]);
   if (minute > 59) return null;
-  if (hour === 24) return minute === 0 ? '2400' : null;
+  if (hour === 24) return allow2400 && minute === 0 ? '2400' : null;
   if (hour > 23) return null;
   return `${m[1]}${m[2]}`;
 }
@@ -103,9 +103,9 @@ function validateCondition(
   if (!isValidCalendarDate(date)) errors[`${prefix}date`] = '날짜가 올바르지 않습니다.';
   else if (date < todayISO) errors[`${prefix}date`] = '날짜는 오늘 이후여야 합니다.';
 
-  const timeFrom = toHHMM(v.timeFrom);
-  const timeTo = toHHMM(v.timeTo);
-  if (!timeFrom) errors[`${prefix}timeFrom`] = '시작 시각을 HH:MM 형식으로 입력하세요.';
+  const timeFrom = toHHMM(v.timeFrom, false);
+  const timeTo = toHHMM(v.timeTo, true);
+  if (!timeFrom) errors[`${prefix}timeFrom`] = '시작 시각을 HH:MM 형식으로 입력하세요. (24:00 불가)';
   if (!timeTo) errors[`${prefix}timeTo`] = '종료 시각을 HH:MM 형식으로 입력하세요.';
   if (timeFrom && timeTo && Number(timeFrom) >= Number(timeTo)) {
     errors[`${prefix}timeTo`] = '종료 시각은 시작 시각보다 늦어야 합니다.';
@@ -152,7 +152,7 @@ export function validateForm(v: FormValues, todayISO: string): ValidationResult 
     const ids = new Set<string>();
     v.conditions.forEach((cond, index) => {
       const id = (cond.id ?? '').trim();
-      if (!id || id.length > 32) errors.conditions = '조건 id가 올바르지 않습니다.';
+      if (!id || [...id].length > 32) errors.conditions = '조건 id가 올바르지 않습니다.';
       else if (ids.has(id)) errors.conditions = '조건 id가 중복되었습니다.';
       ids.add(id);
       const built = validateCondition(cond, index, todayISO, errors);
