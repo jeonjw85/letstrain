@@ -8,7 +8,7 @@ describe('mapError', () => {
     [new AutoBlockedError(), 'ANTIBOT_BLOCKED'],
     [new SeatSoldOutError(), 'SEAT_TAKEN'],
     [new TimeoutError(), 'TIMEOUT'],
-  ])('%s → %s', (err, code) => expect(mapError(err).code).toBe(code));
+  ])('%s: %s', (err, code) => expect(mapError(err).code).toBe(code));
   it('브라우저가 닫힌 오류는 BROWSER_CLOSED', () => {
     const err = new Error('Target page, context or browser has been closed');
     expect(mapError(err).code).toBe('BROWSER_CLOSED');

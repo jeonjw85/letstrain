@@ -17,7 +17,7 @@ function rowHtml(num, time) {
       <div class="tck_inner">
         <div class="info_box">
           <div class="tit_box type02"><div class="flag_wrap type2"><span class="blind">KTX</span><span class="num"> ${num}</span></div></div>
-          <div class="data_box right"><h3 class="txt_bk"><span>서울(${time})</span> → <span>부산(11:30)</span></h3></div>
+          <div class="data_box right"><h3 class="txt_bk"><span>서울(${time})</span> ~ <span>부산(11:30)</span></h3></div>
         </div>
         <div class="price_box fl-l gen" onclick="showTray('${num}')"><div class="inner type02"><a href="#none"><p class="txt_ch">일반실</p><p class="txt_price txt_bk">53,900원</p></a></div></div>
         <div class="price_box fl-l spe"><div class="inner type02"><a href="#none"><p class="txt_ch">특실</p><p class="txt_price txt_bk">78,400원</p></a></div></div>

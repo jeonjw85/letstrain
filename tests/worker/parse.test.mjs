@@ -15,7 +15,7 @@ describe('classifyTrainGroup', () => {
     ['KTX', 'ktx'], ['KTX-산천', 'ktx'], ['KTX-청룡', 'ktx'],
     ['ITX-청춘', 'itx_cheongchun'], ['ITX-새마을', 'itx_saemaeul'], ['새마을호', 'itx_saemaeul'],
     ['무궁화호', 'mugunghwa'], ['누리로', 'mugunghwa'], ['SRT', null],
-  ])('%s → %s', (n, id) => expect(classifyTrainGroup(n)).toBe(id));
+  ])('%s: %s', (n, id) => expect(classifyTrainGroup(n)).toBe(id));
 });
 
 describe('pickSeatClass', () => {
@@ -49,7 +49,7 @@ describe('selectTrain', () => {
 });
 
 describe('parseReservationDetail', () => {
-  it('예약번호·결제기한·좌석을 파싱한다', () => {
+  it('예약번호, 결제기한, 좌석을 파싱한다', () => {
     const text = '예약번호 : 1234567890\n결제기한 : 2026.12.27 18:30\n일반실 5호차 12C\n결제하기';
     expect(parseReservationDetail(text)).toEqual({
       reservationNo: '1234567890', paymentDeadline: '2026.12.27 18:30', seatClass: '일반실', seat: '5호차 12C',

@@ -45,7 +45,7 @@ describe('normalizeConfig (다중 조건)', () => {
     ['간격 5초 미만', { intervalSec: MIN_INTERVAL_SEC - 1 }],
     ['최대 시간 0', { maxMinutes: 0 }],
     ['빈 아이디', { loginId: '  ' }],
-  ])('%s → INVALID_CONFIG', (_label, patch) => expectConfigError(patch));
+  ])('%s: INVALID_CONFIG', (_label, patch) => expectConfigError(patch));
   it('조건 id 길이는 유니코드 코드포인트로 센다', () => {
     const ok = normalizeConfig({ ...validConfig, conditions: [cond({ id: '😀'.repeat(17) })] });
     expect(ok.conditions[0].id).toBe('😀'.repeat(17));
@@ -60,5 +60,5 @@ describe('normalizeConfig (다중 조건)', () => {
     ['모르는 열차 그룹', { trainGroups: ['srt'] }],
     ['빈 열차 그룹', { trainGroups: [] }],
     ['모르는 좌석 선호', { seatPref: 'any' }],
-  ])('조건: %s → INVALID_CONFIG', (_label, over) => expectConditionError(over));
+  ])('조건: %s: INVALID_CONFIG', (_label, over) => expectConditionError(over));
 });

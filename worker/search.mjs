@@ -126,7 +126,7 @@ export async function setDateAndHour(page, date, timeFrom, { log = () => {} } = 
   await page.waitForTimeout(200);
   await page.locator(SELECTORS.dateApplyButton).first().click({ timeout: 3000 });
   await modal.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-  log('info', `출발일·시간 선택: ${date} ${targetLabel} 이후`);
+  log('info', `출발일/시간 선택: ${date} ${targetLabel} 이후`);
 }
 
 export async function setPassengers(page, passengers, { log = () => {} } = {}) {

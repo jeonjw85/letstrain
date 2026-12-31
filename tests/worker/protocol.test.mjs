@@ -19,7 +19,7 @@ describe('protocol', () => {
   it('stop 명령을 파싱한다', () => {
     expect(parseCommand('{"type":"stop"}')).toEqual({ type: 'stop' });
   });
-  it.each(['not json', '{"type":"bogus"}', '{"type":"start"}', '{"type":"start","config":{}}'])('잘못된 명령 %s → INVALID_CONFIG', (line) => {
+  it.each(['not json', '{"type":"bogus"}', '{"type":"start"}', '{"type":"start","config":{}}'])('잘못된 명령 %s: INVALID_CONFIG', (line) => {
     try { parseCommand(line); expect.fail('throw expected'); } catch (e) { expect(e.code).toBe('INVALID_CONFIG'); }
   });
   it('state/log/error 이벤트를 인코딩한다', () => {

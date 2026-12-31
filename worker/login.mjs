@@ -65,7 +65,7 @@ export async function login(page, { loginId, password, stopSignal, log = () => {
         if (commRetries > 2) throw new LoginCommError();
         const ok = page.locator(`${SELECTORS.modalConfirmButton}:visible`).first();
         if (await ok.count().catch(() => 0)) await ok.click({ timeout: 1500 }).catch(() => {});
-        log('warn', `로그인 통신 오류 — 재시도 ${commRetries}/2`);
+        log('warn', `로그인 통신 오류, 재시도 ${commRetries}/2`);
         resubmit = true;
         break;
       }

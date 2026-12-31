@@ -45,7 +45,7 @@ export function createWaitingTracker({ onStart, onIdle }) {
 }
 
 function formatTrainLine(t) {
-  return `${t.trainName} ${t.trainNo} ${t.departTime}→${t.arriveTime} 일반실:${t.generalAvailable ? 'O' : 'X'} 특실:${t.specialAvailable ? 'O' : 'X'}`;
+  return `${t.trainName} ${t.trainNo} 출발 ${t.departTime} 도착 ${t.arriveTime} 일반실:${t.generalAvailable ? 'O' : 'X'} 특실:${t.specialAvailable ? 'O' : 'X'}`;
 }
 
 // 예약에 성공한 조건이 있는 작업이 결제를 위해 열어 둔 Chrome. 다음 작업 시작 또는 서버/워커 종료 시 정리한다.

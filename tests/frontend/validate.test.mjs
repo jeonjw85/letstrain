@@ -15,7 +15,7 @@ describe('toHHMM', () => {
   it.each([
     ['09:00', '0900'], ['18:30', '1830'], ['24:00', '2400'],
     ['9:00', null], ['25:00', null], ['09:60', null],
-  ])('%s → %s', (i, o) => expect(toHHMM(i)).toBe(o));
+  ])('%s: %s', (i, o) => expect(toHHMM(i)).toBe(o));
   it('allow2400=false면 24:00을 거부한다', () => {
     expect(toHHMM('24:00', false)).toBeNull();
     expect(toHHMM('24:00', true)).toBe('2400');
@@ -49,7 +49,7 @@ describe('validateForm (다중 조건)', () => {
     ['인원 10', { passengers: '10' }, 'passengers'],
     ['간격 4초', { intervalSec: '4' }, 'intervalSec'],
     ['최대 시간 0', { maxMinutes: '0' }, 'maxMinutes'],
-  ])('%s → %s 오류', (_label, patch, key) => {
+  ])('%s: %s 오류', (_label, patch, key) => {
     const r = validateForm({ ...form, ...patch }, today);
     expect(r.ok).toBe(false);
     expect(r.errors[key]).toBeTruthy();
@@ -59,7 +59,7 @@ describe('validateForm (다중 조건)', () => {
     ['과거 날짜', { date: '2026-12-26' }, 'c0.date'],
     ['시간 역전', { timeFrom: '18:00', timeTo: '09:00' }, 'c0.timeTo'],
     ['열차 그룹 없음', { trainGroups: [] }, 'c0.trainGroups'],
-  ])('조건 오류: %s → %s', (_label, over, key) => {
+  ])('조건 오류: %s: %s', (_label, over, key) => {
     const r = validateForm({ ...form, conditions: [cond(over), cond({ id: 'c2', to: '대전' })] }, today);
     expect(r.ok).toBe(false);
     expect(r.errors[key]).toBeTruthy();

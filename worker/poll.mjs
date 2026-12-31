@@ -48,7 +48,7 @@ export async function pollForSeat({
         return await reserveOnce(selection);
       } catch (err) {
         if (err instanceof SeatSoldOutError) {
-          log('info', '좌석을 놓쳤습니다 — 다시 조회를 계속합니다.');
+          log('info', '좌석을 놓쳤습니다. 다시 조회를 계속합니다.');
         } else if (isFatalError(err)) {
           throw err;
         } else {

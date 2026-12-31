@@ -10,7 +10,7 @@ afterAll(async () => { await browser.close(); });
 const fixtureHtml = readFileSync(new URL('../fixtures/results.html', import.meta.url), 'utf8');
 
 describe('extractTrains (실제 결과 행 HTML 픽스처)', () => {
-  it('열차 종류·번호·시각·좌석 가능 여부를 추출한다', async () => {
+  it('열차 종류, 번호, 시각, 좌석 가능 여부를 추출한다', async () => {
     const page = await browser.newPage();
     await page.setContent(fixtureHtml);
     const trains = await extractTrains(page);

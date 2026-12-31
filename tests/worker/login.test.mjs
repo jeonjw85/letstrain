@@ -108,7 +108,7 @@ async function readSubmits(page) {
 describe('classifyLoginId', () => {
   it.each([
     ['hong@example.com', 'email'], ['01012345678', 'phone'], ['010-1234-5678', 'phone'], ['1234567890', 'member'],
-  ])('%s → %s', (id, kind) => expect(classifyLoginId(id)).toBe(kind));
+  ])('%s: %s', (id, kind) => expect(classifyLoginId(id)).toBe(kind));
 });
 
 describe('login', () => {

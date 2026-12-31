@@ -63,7 +63,7 @@ function formatHHMM(t: string): string {
 }
 
 function formatSummary(c: ConditionSummary): string {
-  return `${c.from} → ${c.to} · ${c.date} ${formatHHMM(c.timeFrom)}~${formatHHMM(c.timeTo)}`;
+  return `${c.from}에서 ${c.to} / ${c.date} ${formatHHMM(c.timeFrom)}~${formatHHMM(c.timeTo)}`;
 }
 
 // ---------- 조건 카드 ----------
@@ -302,7 +302,7 @@ function renderConditionResult(card: HTMLElement, result: Reservation | null): v
   h.textContent = '예약 완료 (미결제)';
   const dl = document.createElement('dl');
   const rows: [string, string][] = [
-    ['열차', `${result.trainName} ${result.trainNo} · ${formatHHMM(result.departTime)} → ${formatHHMM(result.arriveTime)}`],
+    ['열차', `${result.trainName} ${result.trainNo}, ${formatHHMM(result.departTime)}~${formatHHMM(result.arriveTime)}`],
     ['좌석', result.seat ? `${result.seatClass} ${result.seat}` : result.seatClass],
     ['예약번호', result.reservationNo ?? '-'],
     ['결제기한', result.paymentDeadline ?? '-'],

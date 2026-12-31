@@ -11,7 +11,7 @@ const sel = { train: { trainNo: '101' }, seatClass: '일반석' };
 describe('nextDelayMs', () => {
   it('최소 5초, rng=0.5면 기준값', () => {
     expect(nextDelayMs(10, () => 0.5)).toBe(10000);
-    expect(nextDelayMs(5, () => 0)).toBe(5000); // 5 * 0.7 = 3.5s → 하한 5초
+    expect(nextDelayMs(5, () => 0)).toBe(5000); // 5 * 0.7 = 3.5s, 하한 5초
     expect(nextDelayMs(10, () => 0)).toBe(7000);
     expect(nextDelayMs(10, () => 1)).toBe(13000);
   });
