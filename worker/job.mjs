@@ -191,10 +191,15 @@ export async function runJob(config, { emit, stopSignal, diagnosticsDir = null }
     }
 
     if (config.dryRun) {
+      for (const entry of conditionStatesList) {
+        const st = conditionStates.get(entry.cond.id);
+        if (entry.errored || st === 'error') continue;
+        emitCondition(entry.cond.id, 'completed');
+      }
       await browser.close().catch(() => {});
       clearActive();
       browser = null;
-      enter('stopped', '조회만 테스트 완료');
+      enter('completed', '조회만 테스트 완료');
       return { outcome: 'dryRun' };
     }
 

@@ -16,6 +16,7 @@ export const CONDITION_LABELS: Record<string, string> = {
   polling: '재조회 중',
   reserving: '예매 중',
   reserved: '예약 완료',
+  completed: '조회 완료',
   timeout: '시간 초과',
   error: '오류',
   stopped: '중지됨',

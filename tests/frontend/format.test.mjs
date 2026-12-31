@@ -13,6 +13,7 @@ describe('format', () => {
     expect(conditionStatusLabel('reserved')).toBe('예약 완료');
     expect(conditionStatusLabel('timeout')).toBe('시간 초과');
     expect(conditionStatusLabel('pending')).toBe('대기');
+    expect(conditionStatusLabel('completed')).toBe('조회 완료');
   });
   it('경과 시간을 포맷한다', () => {
     expect(formatElapsed(0)).toBe('0초');
