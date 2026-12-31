@@ -28,6 +28,8 @@ export const SELECTORS = {
   dateNextButton: '.layerWrap.type_date-pop_wrap .datepk_wrap .slick-next',
   datePrevButton: '.layerWrap.type_date-pop_wrap .datepk_wrap .slick-prev',
   dateTimeItem: '.layerWrap.type_date-pop_wrap .timeSelect li a',
+  dateTimeEnabledItem: '.layerWrap.type_date-pop_wrap .timeSelect li a[aria-disabled="false"]',
+  dateTimeNextButton: '.layerWrap.type_date-pop_wrap .timeSelect button.slick-next',
   dateApplyButton: '.layerWrap.type_date-pop_wrap button:has-text("적용")',
 
   passengersTrigger: 'button.btn_pop:has-text("명")',

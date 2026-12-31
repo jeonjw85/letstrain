@@ -86,25 +86,43 @@ export async function setDateAndHour(page, date, timeFrom, { log = () => {} } = 
   }
   await page.waitForTimeout(200);
 
-  // 지난 시각은 a 대신 span.disabled로 렌더링된다(화면 밖 slick 슬라이드는 aria-disabled=true가 붙지만
-  // 여전히 선택 가능하므로 aria-disabled로 거르지 않는다). slick 트랙은 transform 이동이라
-  // Playwright의 일반 클릭 대신 DOM 클릭(el.click())으로 선택한다.
-  const timeLinks = page.locator(SELECTORS.dateTimeItem);
-  await timeLinks.first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+  // 시간 목록은 slick 슬라이더다. 화면 밖 항목은 aria-disabled=true로 Playwright 클릭이 막히므로,
+  // slick-next 화살표를 눌러 대상 시각이 활성(aria-disabled=false)이 될 때까지 넘긴 뒤
+  // 신뢰된 사용자 클릭(Playwright click)으로 선택한다(스크립트 el.click()은 isTrusted=false라 쓰지 않는다).
+  // 지난 시각은 a 대신 span.disabled로 렌더링되어 a 로케이터에 잡히지 않는다.
+  await page.locator(SELECTORS.dateTimeItem).first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
   const targetLabel = `${String(hour).padStart(2, '0')}시`;
-  const timeCount = await timeLinks.count().catch(() => 0);
-  let targetLink = null;
-  let firstLink = null;
-  for (let i = 0; i < timeCount; i += 1) {
-    const link = timeLinks.nth(i);
-    const text = ((await link.textContent().catch(() => '')) || '').trim();
-    if (!firstLink) firstLink = link;
-    if (text === targetLabel) { targetLink = link; break; }
+  const nextBtn = page.locator(SELECTORS.dateTimeNextButton).first();
+  const targetLink = page.locator(SELECTORS.dateTimeItem).filter({ hasText: new RegExp(`^${targetLabel}$`) }).first();
+
+  let chosen = null;
+  if ((await targetLink.count().catch(() => 0)) > 0) {
+    for (let i = 0; i < 8; i += 1) {
+      if ((await targetLink.getAttribute('aria-disabled').catch(() => 'true')) === 'false') {
+        chosen = targetLink;
+        break;
+      }
+      if ((await nextBtn.getAttribute('aria-disabled').catch(() => 'true')) === 'true') break;
+      await nextBtn.click({ timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(350);
+    }
   }
-  const chosen = targetLink || firstLink;
+
+  if (!chosen) {
+    log('warn', `요청한 시각(${targetLabel})을 선택할 수 없어 선택 가능한 첫 시각으로 대체합니다.`);
+    for (let i = 0; i < 8 && !chosen; i += 1) {
+      const enabled = page.locator(SELECTORS.dateTimeEnabledItem).first();
+      if ((await enabled.count().catch(() => 0)) > 0) {
+        chosen = enabled;
+        break;
+      }
+      if ((await nextBtn.getAttribute('aria-disabled').catch(() => 'true')) === 'true') break;
+      await nextBtn.click({ timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(350);
+    }
+  }
   if (!chosen) throw new UnexpectedStateError('선택 가능한 시간이 없습니다.');
-  if (!targetLink) log('warn', `요청한 시각(${targetLabel})을 선택할 수 없어 첫 번째 선택 가능 시각으로 대체합니다.`);
-  await chosen.evaluate((el) => el.click());
+  await chosen.click({ timeout: 3000 });
   await page.waitForTimeout(200);
   await page.locator(SELECTORS.dateApplyButton).first().click({ timeout: 3000 });
   await modal.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
