@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -85,8 +86,11 @@ async fn get_status(State(state): State<Arc<AppState>>) -> Json<Snapshot> {
 
 async fn start_job(
     State(state): State<Arc<AppState>>,
-    Json(cfg): Json<StartConfig>,
+    payload: Result<Json<StartConfig>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    let Json(cfg) = payload.map_err(|rejection| {
+        api_error(StatusCode::BAD_REQUEST, format!("요청 본문이 올바르지 않습니다: {}", rejection.body_text()))
+    })?;
     validate_start_config(&cfg, chrono::Local::now().date_naive())
         .map_err(|msg| api_error(StatusCode::BAD_REQUEST, msg))?;
 
@@ -214,8 +218,13 @@ fn fail_if_still_running(state: &AppState, seq: u64, message: &str) -> bool {
 async fn events(
     State(state): State<Arc<AppState>>,
 ) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
-    let rx = state.events.subscribe();
-    let initial_snapshot = state.lock().snapshot.clone();
+    // 구독과 초기 스냅샷을 같은 잠금 안에서 처리해 이벤트 중복/누락을 막는다.
+    let (rx, initial_snapshot) = {
+        let inner = state.lock();
+        let rx = state.events.subscribe();
+        let snapshot = inner.snapshot.clone();
+        (rx, snapshot)
+    };
     let initial = stream::once(async move { Ok(Event::default().data(snapshot_payload(&initial_snapshot))) });
     let state_live = state.clone();
     let live = BroadcastStream::new(rx).filter_map(move |item| {
@@ -289,6 +298,15 @@ mod tests {
         let body = r#"{"loginId":"a","password":"b","passengers":1,"intervalSec":10,"maxMinutes":10,"conditions":[]}"#;
         let res = app().oneshot(post("/api/start", body)).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn start_rejects_malformed_json_with_400_error_body() {
+        let res = app().oneshot(post("/api/start", r#"{"loginId": 123}"#)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("\"error\""), "{text}");
     }
 
     #[tokio::test]

@@ -87,11 +87,14 @@ fn validate_condition(cond: &ConditionConfig, today: NaiveDate) -> Result<(), St
     if date < today {
         return Err("날짜는 오늘 이후여야 합니다.".into());
     }
-    if !valid_hhmm(&cond.time_from, false) || !valid_hhmm(&cond.time_to, true) {
+    let time_from = cond.time_from.trim();
+    let time_to = cond.time_to.trim();
+    let seat_pref = cond.seat_pref.trim();
+    if !valid_hhmm(time_from, false) || !valid_hhmm(time_to, true) {
         return Err("시간이 올바르지 않습니다.".into());
     }
-    let from_min: u32 = cond.time_from.parse().unwrap_or(0);
-    let to_min: u32 = cond.time_to.parse().unwrap_or(0);
+    let from_min: u32 = time_from.parse().unwrap_or(0);
+    let to_min: u32 = time_to.parse().unwrap_or(0);
     if from_min >= to_min {
         return Err("종료 시간은 시작 시간보다 늦어야 합니다.".into());
     }
@@ -103,7 +106,7 @@ fn validate_condition(cond: &ConditionConfig, today: NaiveDate) -> Result<(), St
             return Err(format!("알 수 없는 열차 종류입니다: {group}"));
         }
     }
-    if !SEAT_PREFS.contains(&cond.seat_pref.as_str()) {
+    if !SEAT_PREFS.contains(&seat_pref) {
         return Err("좌석 선호가 올바르지 않습니다.".into());
     }
     Ok(())
@@ -182,6 +185,20 @@ mod tests {
             c.conditions[0].id = id.into();
             assert!(validate_start_config(&c, today()).is_err());
         }
+    }
+    #[test] fn accepts_trimmed_times_and_seat_pref() {
+        let mut c = valid();
+        c.conditions[0].time_from = " 0900 ".into();
+        c.conditions[0].time_to = " 1800 ".into();
+        c.conditions[0].seat_pref = " general_first ".into();
+        assert!(validate_start_config(&c, today()).is_ok());
+    }
+    #[test] fn counts_id_by_unicode_code_points() {
+        let mut c = valid();
+        c.conditions[0].id = "😀".repeat(17);
+        assert!(validate_start_config(&c, today()).is_ok());
+        c.conditions[0].id = "😀".repeat(33);
+        assert!(validate_start_config(&c, today()).is_err());
     }
     #[test] fn rejects_condition_errors_with_index_prefix() {
         let mut c = valid();

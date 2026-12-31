@@ -117,12 +117,14 @@ pub fn spawn_worker(state: Arc<AppState>, node: &Path, script: &Path, worker_gen
             }
             match parse_worker_line(trimmed) {
                 Ok(ev) => {
-                    {
-                        let mut inner = state_out.lock();
-                        inner.snapshot.apply(ev.clone());
-                        if let Some(log_file) = inner.log_file.clone() {
-                            crate::logging::append_line(&log_file, &format!("[worker] {trimmed}"));
-                        }
+                    // 스냅샷 반영과 브로드캐스트를 같은 잠금 안에서 처리해 SSE 구독/스냅샷과의 순서를 보장한다.
+                    let mut inner = state_out.lock();
+                    if inner.worker_gen != worker_gen {
+                        return;
+                    }
+                    inner.snapshot.apply(ev.clone());
+                    if let Some(log_file) = inner.log_file.clone() {
+                        crate::logging::append_line(&log_file, &format!("[worker] {trimmed}"));
                     }
                     let _ = state_out.events.send(ev);
                 }
